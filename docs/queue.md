@@ -79,7 +79,8 @@ data, tests.
    `rummage recall --stats` shows false-injection and miss rates, and the gate tunes itself per index from that log.
 2. **Misses become aliases:** a search that ended with nothing opened, followed by one that found the note, proposes
    the first query's words as aliases for that note, as a report an upkeep job applies; notes are never edited
-   automatically.
+   automatically. (Search's own `[aliases]` config table, 0.33.0, is where word pairs like `ds` / `deepseek` live
+   today; this idea could propose entries for it.)
 3. **`rummage related --file/--text`:** related items for something that just arrived (a mail, a calendar event),
    for event-driven recall.
 4. **Golden questions:** a regression set of questions with known answers, run weekly to catch quality drops.

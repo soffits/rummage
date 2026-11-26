@@ -30,6 +30,7 @@ from . import recall_log
 from . import recall_pictures as RP
 from . import scopes as S
 from . import text as T
+from .aliases import Aliases
 from .projects import ensure
 from .query import meaning_vector
 from .search import Hit, Searcher, gate_for
@@ -207,8 +208,10 @@ def recall(cfg: C.Config, query: str, sources: list[str] | None, paths: list[str
     store = Store(cfg.index_path)
     try:
         version = store.model
-        vector, degraded, scored = meaning_vector(cfg, version, meaning or query, load=allow_model_load)
-        searcher = Searcher(store, sources, paths, model=version, within=within, scored=scored)
+        aliases = Aliases.from_config(cfg.aliases)
+        vector, degraded, scored = meaning_vector(cfg, version, aliases.meaning_text(meaning or query),
+                                                  load=allow_model_load)
+        searcher = Searcher(store, sources, paths, model=version, within=within, scored=scored, aliases=aliases)
         hits = searcher.search(query, vector, limit=limit)
         count = searcher.vector_count()
     finally:

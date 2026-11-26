@@ -44,6 +44,7 @@ from . import runtime as R
 from . import switch
 from . import text as T
 from .indexer import Busy, Embedders, embed_models, index_source, lock, watched
+from .aliases import Aliases
 from .search import Searcher
 from .query import meaning_vector
 from .limits import describe
@@ -314,6 +315,7 @@ def cmd_search(cfg: C.Config, args) -> int:
     index_empty = True
     pending = 0
     degraded = None
+    expanded: dict[str, list[str]] = {}
     gate = M.ANCHOR.gate
     if not cfg.index_path.exists():
         return _fail(args, "index_missing", E.INDEX_MISSING, "no index yet: run `rummage index`",
@@ -324,14 +326,17 @@ def cmd_search(cfg: C.Config, args) -> int:
         version = store.model
         index_empty = store.item_count() == 0
         vector, scored = None, None
+        aliases = Aliases.from_config(cfg.aliases)
         if not args.words_only and not index_empty:
-            vector, degraded, scored = meaning_vector(cfg, version, args.query, use_daemon=not args.no_daemon)
+            vector, degraded, scored = meaning_vector(cfg, version, aliases.meaning_text(args.query),
+                                                      use_daemon=not args.no_daemon)
         searcher = Searcher(store, args.source, args.path, args.glob, _day(args.since), _day(args.until, 1),
-                            model=version, within=scope.within, scored=scored)
+                            model=version, within=scope.within, scored=scored, aliases=aliases)
         hits += [h.as_dict() for h in searcher.search(
             args.query, vector, limit=args.limit, kinds=set(args.kind) if args.kind else None)]
         pending = store.pending_count(sources=args.source)
         gate = searcher.calibration.gate
+        expanded = searcher.expanded
     finally:
         store.close()
     if args.sort == "newest":
@@ -341,6 +346,8 @@ def cmd_search(cfg: C.Config, args) -> int:
     hits = [_show(cfg, args, h) for h in hits]
     doc = E.build(args, hits, time.monotonic() - started, index_empty)
     doc["summary"]["pending_vectors"] = pending
+    if expanded:
+        doc["summary"]["aliases"] = expanded
     index = P.for_agents(cfg.data_dir, None if args.source else pending)
     if index:
         doc["index"] = index

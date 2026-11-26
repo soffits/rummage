@@ -29,6 +29,9 @@
     # default_scope = "all"                   # what a query from a folder no scope covers sees (or a scope name)
     # project_scopes = true                   # a git repo a query runs in is a scope of its own
 
+    # [aliases]                               # words that mean the same: a search for one finds the others
+    # deepseek = ["ds"]                       # (long form = its short forms; both ways)
+
     [sources.notes]
     type = "files"
     root = "~/Documents"
@@ -71,6 +74,7 @@ class Config:
     scopes: dict[str, dict] = field(default_factory=dict)
     default_scope: str = "all"
     project_scopes: bool = True
+    aliases: dict[str, list[str]] = field(default_factory=dict)   # `[aliases]`: forms that mean the same (aliases.py)
 
     @property
     def index_path(self) -> Path:
@@ -167,6 +171,7 @@ def load(path: Path | None = None) -> Config:
         scopes=dict(data.get("scopes", {})),
         default_scope=str(data.get("default_scope", "all")),
         project_scopes=data.get("project_scopes", True) is not False,
+        aliases=dict(data.get("aliases", {})),
     )
 
 

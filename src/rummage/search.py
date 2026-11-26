@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from . import text as T
+from .aliases import Aliases
 from .store import Scope, Store, Within, same_message_key
 from .calibrate import standardize
 from .switch import calibration
@@ -88,12 +89,13 @@ class Searcher:
     def __init__(self, store: Store, sources: list[str] | None = None, paths: list[str] | None = None,
                  globs: list[str] | None = None, since: float | None = None, until: float | None = None,
                  ranking: Ranking = Ranking(), model: str | None = None, within: Within | None = None,
-                 scored: tuple[np.ndarray, np.ndarray] | None = None):
+                 scored: tuple[np.ndarray, np.ndarray] | None = None, aliases: Aliases | None = None):
         """`sources`: only these sources. `paths`: only items whose ref starts with one of these prefixes. `globs`:
         only items whose ref matches one of these patterns (`*` crosses folders, as in SQLite's GLOB). `model`: the
         model the query vector was made with (default: the index's). `within`: the part of the index a scope sees.
         `scored`: segment ids and the query's cosine with each, computed by the query daemon from the vectors it
-        holds; then the search reads only which item, kind and script each segment has, not the vectors."""
+        holds; then the search reads only which item, kind and script each segment has, not the vectors. `aliases`:
+        words that mean the same; a query word also matches its other forms (`expanded` says which did)."""
         self.store = store
         self.scope = Scope(sources, paths, globs, since, until, within)
         self.ranking = ranking
@@ -102,6 +104,8 @@ class Searcher:
         self.scored = scored
         self.given: np.ndarray | None = None   # the daemon's scores, in the order of seg_ids
         self._loaded = False
+        self.aliases = aliases or Aliases()
+        self.expanded: dict[str, list[str]] = {}   # query word -> the other forms the last search also matched
 
     def _load(self) -> None:
         if self.scored is not None:
@@ -165,8 +169,12 @@ class Searcher:
         coverage: dict[int, float] = {}
         word_seg: dict[int, int] = {}
         patterns = [(w, p) for w, p in ((w, T.fts_pattern(w)) for w in words) if p]
+        self.expanded = {}
         for word, pattern in patterns:
-            found = self.store.match_words(pattern, self.scope)
+            forms = [f for f in self.aliases.for_word(word) if T.fts_pattern(f)]
+            if forms:
+                self.expanded[word] = list(forms)
+            found = self.store.match_words(" OR ".join([pattern, *(T.fts_pattern(f) for f in forms)]), self.scope)
             # A word that's nowhere as typed matches as the start of longer words ("grok" finds "Grokipedia").
             if not found and len(word) >= 3 and word.isalpha() and " " not in pattern:
                 found = self.store.match_words(T.fts_pattern(word, prefix=True), self.scope)
@@ -210,7 +218,7 @@ class Searcher:
                 id=row["id"], source=row["source"], kind=row["kind"], title=row["title"], ref=row["ref"],
                 score=score, z=semantic[0] if semantic else None, cosine=semantic[1] if semantic else None,
                 words=coverage.get(item, 0.0), segment=seg_kind, loc=loc, lines=lines,
-                date=_date(row["info"], row["mtime"]), snippet=T.snippet(seg_text or "", words),
+                date=_date(row["info"], row["mtime"]), snippet=T.snippet(seg_text or "", words + [f for fs in self.expanded.values() for f in fs]),
                 info={k: v for k, v in row["info"].items() if k != "partial"}, partial=row["info"].get("partial")))
             if key:
                 said[key] = (hits[-1], row["mtime"] or 0)

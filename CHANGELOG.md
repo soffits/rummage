@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0
+
+- `[aliases]` in the config lists words that mean the same (`deepseek = ["ds"]`): a search for one now also finds text that only has another, in both directions, in `search` and `recall`. The meaning vector of the query is made from the query plus the other forms, so a two-letter token is no longer lost; the search summary names the aliases used. Nothing is built in or learned: the table is the user's.
+
 ## 0.32.3
 
 - Fixed: a Hermes picture message was indexed twice when the database's record ends with a note the transcript file's copy lacks (`[screenshot]`); trailing bracketed notes no longer count when comparing them. `reader` of `hermes` is 4.
