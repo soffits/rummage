@@ -126,7 +126,7 @@ def test_without_a_sessions_folder_only_the_database_is_read(tmp_path):
 
 def test_block_messages_and_the_host_clock(tmp_path):
     """The database keeps a message with a picture as marked JSON blocks (with a note after the words a file's copy
-    lacks), and old transcript files have times without a zone, on the clock of the Hermes host (here four hours
+    lacks), and old transcript files have times without a zone, on the clock of the Hermes host (four hours
     behind UTC, as its session ids show)."""
     utc = dt.timezone.utc
     db = tmp_path / "state.db"
