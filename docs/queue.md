@@ -79,7 +79,9 @@ data, tests.
    `rummage recall --stats` shows false-injection and miss rates, and the gate tunes itself per index from that log.
    Later, the same log can train a small "familiarity" layer that keeps learning which items matter to this person
    (what got opened, cited, or corrected). It only proposes where to look, never answers, so its output stays
-   checkable and a wrong guess costs one look.
+   checkable and a wrong guess costs one look. Closest work: CoEvo-Mem (arXiv 2608.01739, a small router corrected
+   online from which memories helped), MemoRAG (a memory model that drafts clues for the retriever), DSI++ and
+   continual generative retrieval (a model that maps queries to item ids and keeps taking new items).
 2. **Misses become aliases:** a search that ended with nothing opened, followed by one that found the note, proposes
    the first query's words as aliases for that note, as a report an upkeep job applies; notes are never edited
    automatically. (Search's own `[aliases]` config table, 0.33.0, is where word pairs like `ds` / `deepseek` live
