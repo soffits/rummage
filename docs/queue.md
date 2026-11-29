@@ -77,6 +77,9 @@ data, tests.
 1. **Recall feedback:** log each injection (query, items, scores) and whether the assistant then used an item
    (opened it with `get`, cited its path, or searched the same thing again, which counts as a miss);
    `rummage recall --stats` shows false-injection and miss rates, and the gate tunes itself per index from that log.
+   Later, the same log can train a small "familiarity" layer that keeps learning which items matter to this person
+   (what got opened, cited, or corrected). It only proposes where to look, never answers, so its output stays
+   checkable and a wrong guess costs one look.
 2. **Misses become aliases:** a search that ended with nothing opened, followed by one that found the note, proposes
    the first query's words as aliases for that note, as a report an upkeep job applies; notes are never edited
    automatically. (Search's own `[aliases]` config table, 0.33.0, is where word pairs like `ds` / `deepseek` live
