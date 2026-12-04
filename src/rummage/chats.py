@@ -104,7 +104,7 @@ def turn_item(source: str, prefix: str, turn: Turn, assistant: str) -> Item:
         info["images"] = len(turn.images)
     item = Item(source, f"{turn.session}:{turn.message}", "chat", title, f"{prefix}:{turn.session}#{turn.message}",
                 turn.time, fingerprint, info)
-    item._turn = (turn, assistant)  # type: ignore
+    item._turn = (turn, assistant)  # type: ignore[attr-defined]
     return item
 
 
@@ -113,7 +113,7 @@ def keep_chars(spec: dict) -> int:
 
 
 def turn_segments(item: Item, keep: int) -> list[Segment]:
-    turn, assistant = item._turn  # type: ignore
+    turn, assistant = item._turn  # type: ignore[attr-defined]
     when = item.info.get("time", "")[:10]
     human = turn.text.strip()
     reply = turn.reply
@@ -147,7 +147,7 @@ class ChatSource(Source):
 
     def load(self, item: Item) -> list[Segment]:
         segments = turn_segments(item, self.keep_chars)
-        turn = item._turn[0]  # type: ignore
+        turn = item._turn[0]  # type: ignore[attr-defined]
         if turn.images and self.reading is not None:
             segments += image_segments(item, turn.images, self.reading)
         return segments

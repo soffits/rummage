@@ -72,12 +72,12 @@ def message_item(source: str, key: str, ref: str, raw: bytes, folder: str = "") 
     if folder:
         info["folder"] = folder
     item = Item(source, key, "mail", subject, ref, when, hashlib.sha256(raw).hexdigest(), info)
-    item._message = message  # type: ignore
+    item._message = message  # type: ignore[attr-defined]
     return item
 
 
 def message_segments(item: Item, limits: Limits) -> list[Segment]:
-    message = item._message  # type: ignore
+    message = item._message  # type: ignore[attr-defined]
     body, attached, cuts = body_and_attachments(message, limits)
     head = f"From: {item.info['from']}\nTo: {item.info['to']}\nSubject: {item.title}\n\n"
     text, clipped = limits.clip(head + body, "message text")
