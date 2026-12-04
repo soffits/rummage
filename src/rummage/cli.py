@@ -1,21 +1,3 @@
-"""rummage: local search by meaning and exact words over your files.
-
-    rummage setup                  fetch the pinned llama.cpp build and the configured model's files
-    rummage index [-s SOURCE]      bring the index up to date (incremental)
-    rummage search QUERY [--json]  search by meaning and exact words
-    rummage get REF                print a result's text (by #id, ref or source:key)
-    rummage status [--json]        what's indexed, and how the last runs went
-    rummage doctor [--json]        check runtime, vectors and source freshness; exit 1 on a problem
-    rummage sources                list the installed source types (core and plugins)
-    rummage recall [PROMPT]        cited context for an agent's prompt hook, silent when nothing matches
-    rummage watch                  keep the index current as files change
-    rummage service install        run watch at login under systemd, launchd or Task Scheduler
-    rummage recent --minutes 30    the latest chat turns and changed files, newest first
-    rummage sources enable codex   switch on a source found on this machine (agent histories are off by default)
-    rummage daemon                 keep the query model loaded (searches use it when it runs)
-    rummage models                 embedding models: list, `use` one (switches in the background), compare
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -81,8 +63,6 @@ def cmd_setup(cfg: C.Config, args) -> int:
 
 
 def offer_found(cfg: C.Config) -> None:
-    """Lists the other programs' histories found on this machine that no source reads yet, with the command that
-    switches each on. Asks about each when a person is at the terminal; never switches one on unasked."""
     offered = found(cfg.sources)
     if not offered:
         return
@@ -126,7 +106,7 @@ def cmd_index(cfg: C.Config, args) -> int:
     opened: list[Embedders] = []
     marks, held, everything = memory.holds(cfg, memory.load(cfg.data_dir))
     ocr.configure(cfg.reading_threads, cfg.ocr_url)
-    skipped = watched(cfg.data_dir)   # why this run left the work to another one
+    skipped = watched(cfg.data_dir)
     if skipped:
         _eprint(f"skipped: {skipped}")
     try:
@@ -155,8 +135,6 @@ def cmd_index(cfg: C.Config, args) -> int:
                     finally:
                         store.close()
             except Busy as busy:
-                # The run that is reading (a watch, another index) makes the vectors of what it reads; a second
-                # embedder beside it would only compete with it, and with searches, for the same cores.
                 _eprint(f"skipped: {busy}, and it makes the vectors too")
                 if args.wait:
                     return E.INDEX_BUSY
@@ -182,7 +160,7 @@ def cmd_index(cfg: C.Config, args) -> int:
                             if building is None or not isinstance(error, (R.EmbedError, OSError)) or \
                                     not rec or rec.get("error") != problem:
                                 raise
-                            problem = None   # the switch's embedder failed: the switch waits, searches don't
+                            problem = None
                             failures.append(f"model switch to {building.name} paused: {error}")
                         finally:
                             _finish_embedding(store, making, problem, deadline,
@@ -241,7 +219,6 @@ def _unreachable_note(waiting: int, what: str, why: str) -> str:
 
 
 def _finish_reading(store: Store, progress: P.Run, unreachable: str | None = None) -> None:
-    """Closes the read part: the passages still waiting for vectors, a source that failed, or one left unfinished."""
     sources = progress.value["sources"]
     failed = [f"{name}: {s.get('last_error')}" for name, s in sources.items() if s.get("phase") == "failed"]
     unfinished = [s["phase"] for s in sources.values() if s.get("phase") in ("stopped", "reading", "planning")]
@@ -269,7 +246,6 @@ OPEN_WINDOW_SECONDS = 600
 
 
 def _remember_search(cfg: C.Config, query: str, hits: list[dict]) -> None:
-    """The last search's words and result ids, so a `get` of one of them soon after counts for it."""
     try:
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         (cfg.data_dir / LAST_SEARCH).write_text(json.dumps(
@@ -288,7 +264,6 @@ def _note_open(cfg: C.Config, store: Store, row: int, item: str) -> None:
 
 
 def _day(value: str | None, plus_days: int = 0) -> float | None:
-    """Epoch seconds of a `YYYY-MM-DD` (local midnight), plus some days."""
     if not value:
         return None
     import datetime as dt
@@ -305,7 +280,6 @@ def _fail(args, status: str, code: int, message: str, actions: list[dict] | None
 
 
 def _item_time(hit: dict) -> float:
-    """When a hit is from, for newest-first and oldest-first order (0 when undated): a chat message's or mail's own time, else the item's date."""
     return timestamp((hit.get("info") or {}).get("time")) or timestamp(hit.get("date")) or 0.0
 
 
@@ -459,12 +433,10 @@ def _switch_source(cfg: C.Config, args) -> int:
 
 
 def _show(cfg: C.Config, args, value: dict) -> dict:
-    """`value` with credentials masked and counted, unless `--show-secrets` or the source switched masking off."""
     return shown(value, getattr(args, "show_secrets", False), lambda source: C.masks_secrets(cfg, source))
 
 
 def _lift_partial(value: dict) -> dict:
-    """An item's `partial` record moved from its info to the top, where readers look."""
     partial = (value.get("info") or {}).pop("partial", None)
     if partial:
         value["partial"] = partial
@@ -472,14 +444,11 @@ def _lift_partial(value: dict) -> dict:
 
 
 def _hidden_summary(args, results: list[dict]) -> dict:
-    """For JSON outputs without a search envelope: how many values were masked, and the command that shows them."""
     masked = masked_total(results)
     return {"masked_secrets": masked, **({"show_secrets_command": E.show_secrets_command(args.argv)} if masked else {})}
 
 
 def _hidden_lines(args, results: list[dict]) -> list[str]:
-    """Closing lines for text output that hides something: masked credentials (with the command that shows them)
-    and items indexed only in part (with the command that reads their original)."""
     lines = []
     masked = masked_total(results)
     if masked:
@@ -493,8 +462,6 @@ def _hidden_lines(args, results: list[dict]) -> list[str]:
 
 
 def _find(cfg: C.Config, store: Store, ref: str) -> int:
-    """The item named by `ref`; failing that, when `ref` is a file on disk, the item of the folder source whose root
-    holds it."""
     from .sources.folder import FolderSource
 
     try:
@@ -517,7 +484,6 @@ def _find(cfg: C.Config, store: Store, ref: str) -> int:
 
 
 def read_original(cfg: C.Config, doc: dict) -> dict:
-    """The item's whole original, read from its file now, without the limits indexing applies."""
     from .sources.folder import FolderSource
 
     spec = cfg.sources.get(doc["source"])
@@ -588,7 +554,6 @@ def cmd_get(cfg: C.Config, args) -> int:
 
 
 def _get_notes(args, doc: dict) -> list[dict]:
-    """What `get` printed only in part, and the command that prints the rest."""
     notes = []
     if doc.get("partial") and not args.original:
         cut = "; ".join(describe(e) for e in doc["partial"])
@@ -602,8 +567,6 @@ def _get_notes(args, doc: dict) -> list[dict]:
 
 
 def _around(cfg: C.Config, store: Store, row: int, doc: dict, n: int) -> dict:
-    """For a chat turn: the turns before and after it in its session. For a passage of a file in a folder source:
-    the file's lines around it."""
     if doc["info"].get("session") is not None:
         return {"turns": [{k: t[k] for k in ("id", "title", "ref", "info", "text")}
                           for t in store.neighbours(row, n)]}
@@ -713,11 +676,11 @@ def cmd_watch(cfg: C.Config, args) -> int:
             _eprint("model files missing: fetching them first")
             _runtime(cfg).setup(profile, media=_media(cfg), log=_eprint)
 
-    if os.name != "nt":  # stop like Ctrl+C, so the watch's own index runs stop with it
+    if os.name != "nt":
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         return run(cfg, args.source, args.poll_minutes, args.settle_seconds, setup_first, args.on_demand)
-    except Busy:  # only on demand: the watch already running does the work
+    except Busy:
         _eprint(f"a watch already runs for {cfg.data_dir}")
         return 0
     except KeyboardInterrupt:
@@ -742,7 +705,6 @@ def cmd_status(cfg: C.Config, args) -> int:
     if args.watch:
         return P.watch(cfg.data_dir, args.interval)
     if args.line:
-        # For status bars and prompt hooks, run often: reads only the progress file, never the index.
         info = P.state(cfg.data_dir)
         held = memory.load(cfg.data_dir)
         here = os.getcwd()
@@ -803,7 +765,6 @@ def cmd_status(cfg: C.Config, args) -> int:
 
 
 def limit_notes(sources: dict) -> list[str]:
-    """One sentence per source whose items were indexed in part or whose files were left out, with the settings."""
     from .documents import UNREAD
 
     notes = []
@@ -830,7 +791,6 @@ def limit_notes(sources: dict) -> list[str]:
 
 def _check_model(cfg: C.Config, store: Store, profile: M.Profile, media: bool, problems: list[str],
                  notes: list[str]) -> None:
-    """Whether this machine (and the accelerator, when set) makes `profile`'s vectors, by its reference vectors."""
     stored = store.meta(f"reference:{profile.version}")
     expected = list(profile.reference) or (json.loads(stored) if stored else None)
     rt = _runtime(cfg)
@@ -1142,7 +1102,6 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     args.argv = list(sys.argv[1:] if argv is None else argv)
-    # A stopped run (scheduler timeout, container stop) still runs its cleanup and stops llama-server.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     cfg = C.load(C.Path(args.config).expanduser() if args.config else None)
     return args.func(cfg, args)

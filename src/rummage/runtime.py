@@ -1,10 +1,3 @@
-"""Embedders: a model profile (`models.py`) run by a llama-server child that lives as long as one run, or by an
-OpenAI-compatible endpoint someone else runs.
-
-The llama.cpp build is pinned here; the model files are pinned by their profiles. A llama.cpp update that reproduces
-a profile's reference vectors (`rummage doctor`) keeps the vectors' version.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -38,7 +31,6 @@ def _build(asset: str, size: int, sha256: str) -> Pinned:
     return Pinned(f"llama-{LLAMA_TAG}-bin-{asset}", _RELEASE + asset, size, sha256)
 
 
-# Official CPU builds per (platform.system(), platform.machine()).
 LLAMA_BUILDS = {
     ("Linux", "x86_64"): _build("ubuntu-x64.tar.gz", 23_337_268,
                                 "9c58ebcd5a704e879cfadf2bbcb1fb1ec8ad4a5bec761fc58b3515864dd5e37a"),
@@ -53,7 +45,6 @@ LLAMA_BUILDS = {
     ("Windows", "ARM64"): _build("win-cpu-arm64.zip", 13_466_926,
                                  "d77e3fae0f188e2232b481eda455fca3b43f869ef3a6589e3499964f8df62358"),
 }
-# GPU builds per platform. macOS's own builds already run on Metal, so there the GPU backend needs no download.
 GPU_BUILDS = {
     ("Linux", "x86_64"): ("vulkan", _build("ubuntu-vulkan-x64.tar.gz", 36_191_448,
                                            "e75a1996f918e94515c6e2f156693c310dd7b0666f635252e8a32d8bb8b9a382")),
@@ -78,12 +69,10 @@ class EmbedError(RuntimeError):
 
 
 class EmbedUnreachable(EmbedError):
-    """A remote embedder that stopped answering (after the retries)."""
+    pass
 
 
 class Runtime:
-    """Where the pinned files live (`<data>/runtime`), how to fetch them, and which llama.cpp build runs: the CPU
-    build, or the GPU build `rummage setup` found faster and agreeing (`backends.choose`, kept in `backend.json`)."""
 
     def __init__(self, data_dir: Path, llama_server: str | None = None):
         self.root = data_dir / "runtime"
@@ -92,7 +81,6 @@ class Runtime:
 
     @property
     def backend_record(self) -> dict:
-        """What the last backend check chose, for this llama.cpp build; `{"backend": "cpu"}` when none ran."""
         try:
             record = json.loads((self.root / BACKEND_FILE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -114,12 +102,9 @@ class Runtime:
 
     @property
     def device(self) -> str | None:
-        """The one GPU the backend check chose (`Vulkan1`), so a machine with several never splits the model
-        across them; None on the CPU."""
         return None if self._llama_server or self.backend == "cpu" else self.backend_record.get("device")
 
     def gpu_layers(self, backend: str | None = None) -> int | None:
-        """Layers to offload: all on a GPU backend, none on the CPU; None for a llama-server of one's own."""
         if self._llama_server:
             return None
         return 0 if (backend or self.backend) == "cpu" else 999
@@ -128,7 +113,6 @@ class Runtime:
         return self.models / pinned.name
 
     def files(self, profile: Profile, media: bool) -> list[Path]:
-        """The model files `profile` runs with (the media projector too when `media`)."""
         if not profile.local:
             return []
         if profile.path:
@@ -143,7 +127,6 @@ class Runtime:
         return missing + [str(f) for f in self.files(profile, media) if not f.exists()]
 
     def install(self, backend: str, log=print) -> None:
-        """Fetches the pinned llama.cpp build of `backend` ("cpu" or a GPU backend of this platform)."""
         if self._llama_server or self.server_binary(backend).exists():
             return
         key = (platform.system(), platform.machine())
@@ -170,8 +153,6 @@ class Runtime:
             server.parent.rename(self.llama_dir(backend))
 
     def setup(self, profile: Profile, media: bool, log=print) -> None:
-        """Fetches whatever `profile` needs and is missing (the CPU build always, as the fallback; the chosen GPU
-        build when there is one), checks each file's size and SHA-256, and drops older llama.cpp builds."""
         if not profile.local:
             return
         self.models.mkdir(parents=True, exist_ok=True)
@@ -207,11 +188,10 @@ def _download(pinned: Pinned, target: Path, log) -> None:
 
 
 def _die_with_parent() -> None:
-    """Linux: the child gets SIGTERM when this process dies, even by SIGKILL."""
     try:
         import ctypes
 
-        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, 15)  # PR_SET_PDEATHSIG, SIGTERM
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, 15)
     except (OSError, AttributeError):
         pass
 
@@ -222,19 +202,17 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-# The server puts a begin and an end marker around every input; they count against the micro-batch.
 SPECIAL_TOKENS = 2
 
 
 class Embedder:
-    """Embeds texts (and pictures) with one model profile. Subclasses say where the model runs."""
 
     profile: Profile
     has_media: bool = False
     marker: str | None = None
     process: subprocess.Popen | None = None
     threads: int = 0
-    parallel: int = 1   # requests it takes at once (an accelerator's slots)
+    parallel: int = 1
 
     def __enter__(self) -> "Embedder":
         self.start()
@@ -270,20 +248,14 @@ class Embedder:
             raise EmbedError(f"{url}: HTTP {error.code} {error.read()[:300]!r}") from None
 
     def token_count(self, text: str) -> int | None:
-        """The server's token count, or None when it can't count (an endpoint without `/tokenize`)."""
         return None
 
     def _pieces(self, text: str) -> list[tuple[str, int]]:
-        """`text` as pieces that each fit one micro-batch, with their weights. A token is at least a byte long
-        (unknown characters fall back to bytes), so a text of few enough bytes needs no measuring."""
         if len(text.encode("utf-8")) + SPECIAL_TOKENS <= self.max_tokens:
             return [(text, 1)]
         return self._fit(text)
 
     def _fit(self, text: str) -> list[tuple[str, int]]:
-        """A text that is too long is halved, at a space near the middle when there is one, until every piece fits:
-        by the server's token count, or by size where it can't count (no tokenizer puts fewer than two bytes in a
-        token on average)."""
         tokens = self.token_count(text)
         size = tokens if tokens is not None else len(text.encode("utf-8")) // 2
         if size + SPECIAL_TOKENS <= self.max_tokens or len(text) < 2:
@@ -301,8 +273,6 @@ class Embedder:
         return np.array([r["embedding"] for r in sorted(out["data"], key=lambda d: d["index"])], np.float32)
 
     def texts(self, texts: list[str]) -> np.ndarray:
-        """One normalized row per text, cut to the profile's dimensions. A text longer than a micro-batch is
-        embedded in pieces and its vector is the weighted mean of theirs."""
         if not texts:
             return np.zeros((0, self.profile.dim or 0), np.float32)
         pieces = [(n, piece, weight) for n, text in enumerate(texts) for piece, weight in self._pieces(text)]
@@ -318,8 +288,6 @@ class Embedder:
         return self.texts([self.profile.query_text(text)])[0]
 
     def media(self, data: bytes) -> np.ndarray:
-        """The vector of a picture or a sound: PNG or JPEG bytes (what stb_image reads; flatten transparency first),
-        or WAV bytes (what miniaudio reads; the model hears the first 30 s)."""
         if not self.has_media or not self.marker:
             raise EmbedError("this embedder was started without the media encoders")
         out = self._request(self.endpoint.rsplit("/v1/", 1)[0] + "/embeddings", {"content": {
@@ -335,11 +303,6 @@ class Embedder:
 
 
 class LocalEmbedder(Embedder):
-    """A llama-server child bound to 127.0.0.1 on a free port, started for one run and stopped with it.
-
-    `media`: also load the profile's image and audio encoders. `backend`: run this llama.cpp build instead of the
-    one setup chose.
-    """
 
     def __init__(self, runtime: Runtime, profile: Profile, media: bool = False, threads: int = 2, nice: int = 10,
                  log_path: Path | None = None, die_with_parent: bool = True, ready_timeout: float = 120,
@@ -356,7 +319,6 @@ class LocalEmbedder(Embedder):
         self.threads = threads
         self.nice = nice
         self.log_path = log_path
-        # PR_SET_PDEATHSIG follows the starting *thread*: a server that starts it from a request thread opts out.
         self.die_with_parent = die_with_parent
         self.ready_timeout = ready_timeout
         self.port = 0
@@ -379,7 +341,6 @@ class LocalEmbedder(Embedder):
         binary = self.runtime.server_binary(self.backend)
         files = self.runtime.files(self.profile, self.has_media)
         layers = self.runtime.gpu_layers(self.backend)
-        # A non-causal input must fit one micro-batch: `texts` embeds what could be longer than that in pieces.
         n = self.max_tokens
         args = [
             str(binary), "-m", str(files[0]),
@@ -432,7 +393,6 @@ class LocalEmbedder(Embedder):
 
 
 def endpoint_for(url: str) -> str:
-    """The embeddings URL of an OpenAI-compatible base (`.../v1`) or of a llama-server's root."""
     url = url.rstrip("/")
     if url.endswith("/embeddings"):
         return url
@@ -440,8 +400,6 @@ def endpoint_for(url: str) -> str:
 
 
 class RemoteEmbedder(Embedder):
-    """An embeddings endpoint someone else runs: the profile's own `url`, or an accelerator (a GPU machine running
-    the same model as a local profile; whether its vectors agree is checked against the reference vectors)."""
 
     def __init__(self, url: str, profile: Profile, timeout: float = 5):
         self.url = url.rstrip("/")
@@ -462,7 +420,6 @@ class RemoteEmbedder(Embedder):
     def root(self) -> str:
         return self.endpoint.rsplit("/v1/", 1)[0] if "/v1/" in self.endpoint else self.url
 
-    # Seconds waited before each retry of a request that found the server gone (a restart, a dropped tunnel).
     RETRY_WAITS = (2, 4, 8, 16)
 
     def _request(self, url: str, body: dict | None = None, timeout: float = 600, retries: bool = True) -> object:
@@ -494,7 +451,6 @@ class RemoteEmbedder(Embedder):
         return None
 
     def start(self) -> None:
-        """Checks that it answers: one tiny embedding. A llama-server also says whether it embeds pictures."""
         body: dict = {"input": ["ok"]}
         if self.profile.api_model:
             body["model"] = self.profile.api_model
@@ -518,7 +474,6 @@ def api_key(profile: Profile) -> str | None:
 
 
 def reference_agreement(embedder: Embedder, expected) -> float:
-    """The lowest cosine between this embedder's reference vectors and the expected ones."""
     fresh = embedder.texts(embedder.profile.reference_texts())
     expected = np.array(expected, np.float32)
     if expected.shape != fresh.shape:
@@ -527,7 +482,6 @@ def reference_agreement(embedder: Embedder, expected) -> float:
 
 
 def open_embedder(runtime: Runtime, profile: Profile, media: bool = False, **kwargs) -> Embedder:
-    """An embedder for `profile`, not started: a llama-server child for a local GGUF, its endpoint otherwise."""
     if profile.local:
         return LocalEmbedder(runtime, profile, media, **kwargs)
     return RemoteEmbedder(profile.url, profile, timeout=30)

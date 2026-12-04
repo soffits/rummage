@@ -35,7 +35,6 @@ from corpora import prepare  # noqa: E402
 
 
 def fold(name: str) -> str:
-    """File names as every engine reports them (some lowercase them or change punctuation)."""
     return re.sub(r"[^0-9a-z.]+", "-", name.lower())
 
 
@@ -53,7 +52,6 @@ def metrics(ranked: list[str], relevant: dict[str, int]) -> dict:
 
 
 def bootstrap(values: list[float], rounds: int = 2000, seed: int = 7) -> list[float]:
-    """A 95% interval for the mean, resampling queries."""
     rng = random.Random(seed)
     n = len(values)
     means = sorted(statistics.fmean(rng.choices(values, k=n)) for _ in range(rounds))
@@ -104,7 +102,6 @@ def main() -> int:
     if target.exists() and not args.force:
         print(target.read_text(encoding="utf-8"))
         return 0
-    # One index per tool and model: qmd's search modes share theirs, the ablations reuse rummage's.
     family = args.engine.split("-")[0]
     home = corpus.parent / "-".join(filter(None, [family, args.fidx_profile, args.model,
                                                   Path(args.qmd_model).stem if args.qmd_model else None]))

@@ -1,15 +1,3 @@
-"""What recall showed lately, so prompt hooks don't repeat themselves.
-
-One JSON line per recall that showed something to a chat session (a prompt hook passes its id), in
-`<data_dir>/recalled.jsonl`: when, which session, which items; a recall without a session isn't recorded. Two things are read back from it. Items already shown to the same session in the last `SEEN_HOURS` are
-left out, since the agent still has that earlier block in front of it. And an item shown to `HUB_SESSIONS` or more
-other sessions in the last `KEEP_HOURS` is a hub: a passage that sits near many unrelated prompts by meaning (an
-OCR'd chat log near every casual chat message), so its meaning score alone no longer brings it in.
-
-The log is short-lived usage data, not part of the index: it is kept out of index.db so a hook never waits on an
-index run's write lock, and lines older than `KEEP_HOURS` are dropped when the file grows.
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +17,6 @@ def _path(data_dir: Path) -> Path:
 
 
 def load(data_dir: Path, now: float | None = None) -> list[dict]:
-    """Recalls from the last `KEEP_HOURS`, oldest first; unreadable lines are skipped."""
     path = _path(data_dir)
     if not path.exists():
         return []
@@ -46,7 +33,6 @@ def load(data_dir: Path, now: float | None = None) -> list[dict]:
 
 
 def seen(entries: list[dict], session: str | None, now: float | None = None) -> set[str]:
-    """Items shown to `session` in the last `SEEN_HOURS` (none without a session)."""
     if not session:
         return set()
     since = (time.time() if now is None else now) - SEEN_HOURS * 3600
@@ -54,7 +40,6 @@ def seen(entries: list[dict], session: str | None, now: float | None = None) -> 
 
 
 def hubs(entries: list[dict], session: str | None) -> set[str]:
-    """Items shown to at least `HUB_SESSIONS` sessions other than `session`."""
     others: dict[str, set] = {}
     for e in entries:
         who = e.get("session")
@@ -66,7 +51,6 @@ def hubs(entries: list[dict], session: str | None) -> set[str]:
 
 
 def add(data_dir: Path, session: str | None, items: list[str], now: float | None = None) -> None:
-    """Record one recall's items; rewrite the file without old lines once it passes `PRUNE_BYTES`."""
     if not session or not items:
         return
     path = _path(data_dir)

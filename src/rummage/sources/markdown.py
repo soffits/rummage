@@ -1,10 +1,3 @@
-"""A folder of Markdown notes (an Obsidian vault, docs). Read-only: files are opened for reading and nothing else.
-
-Each note is one item. Its title is the frontmatter `title` or the file name; `aliases` and `tags` join the title
-for keyword search and the model's title line. The body is cut into passages, each embedded with the note title and
-the heading it sits under.
-"""
-
 from __future__ import annotations
 
 import re
@@ -20,7 +13,6 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.M)
 
 
 def _frontmatter(raw: str) -> tuple[dict[str, list[str] | str], str]:
-    """A small YAML subset: `key: value`, `key: [a, b]` and block lists. Enough for title/aliases/tags."""
     match = _FRONTMATTER.match(raw)
     if not match:
         return {}, raw
@@ -63,9 +55,6 @@ class MarkdownSource(FolderSource):
 
 
 def note_segments(item: Item, raw: str, limits: Limits, name: str | None = None) -> list[Segment]:
-    """A Markdown note's segments: a name line (`name`, else the item's key; title, aliases, tags) and its passages,
-    each embedded with the title and the heading it sits under. Sets the item's title and info from the frontmatter;
-    a body over `max_chars` is cut, and the cut recorded."""
     meta, body = _frontmatter(raw)
     body, cuts = limits.clip(body)
     base = len(raw) - len(body)

@@ -1,7 +1,3 @@
-"""The datasets: BEIR sets (`scifact`, `nfcorpus`, `fiqa`...), MIRACL dev slices ranked among their judged
-passages (`miracl:<lang>`), and MIRACL with MTEB's hard negatives (`miracl-hn:<lang>`), each written as one
-Markdown file per document so every engine indexes the same files."""
-
 from __future__ import annotations
 
 import csv
@@ -28,7 +24,6 @@ def _fetch(url: str, target: Path) -> Path:
 
 
 def load_beir(name: str, raw: Path):
-    """(documents, queries, judgements) of a BEIR dataset's test split; documents are (id, title, text)."""
     if not (raw / name / "corpus.jsonl").exists():
         zip_path = _fetch(BEIR.format(name=name), raw / f"{name}.zip")
         zipfile.ZipFile(zip_path).extractall(raw)
@@ -60,7 +55,7 @@ def _miracl_parts(dataset: str, lang: str, raw: Path):
 
 def _load_miracl(dataset: str, lang: str, raw: Path):
     read, parts = _miracl_parts(dataset, lang, raw)
-    ident = lambda row: row.get("_id", row.get("id"))   # the MTEB copies name it either way
+    ident = lambda row: row.get("_id", row.get("id"))
     queries = {ident(q): q["text"] for q in read(f"{lang}-queries/dev-00000-of-00001.parquet")}
     judged: dict[str, dict[str, int]] = {}
     for row in read(f"{lang}-qrels/dev-00000-of-00001.parquet"):
@@ -74,28 +69,19 @@ def _load_miracl(dataset: str, lang: str, raw: Path):
 
 
 def load_miracl(lang: str, raw: Path):
-    """MIRACL dev (MTEB's copy); `prepare` keeps only the passages judged for the kept queries, relevant or not,
-    so each query is ranked among its own hard negatives."""
     return _load_miracl("MIRACLRetrieval", lang, raw)
 
 
 def load_miracl_hn(lang: str, raw: Path):
-    """MIRACL dev with MTEB's hard negatives: every judged passage plus the strongest negatives per query, the
-    standard way to run MIRACL without its multi-million-passage corpora. The whole corpus is used."""
     return _load_miracl("MIRACLRetrievalHardNegatives", lang, raw)
 
 
 def load(dataset: str, raw: Path):
-    """(documents, queries, judgements) of `beir:<name>` (or a bare BEIR name), `miracl:<lang>` or
-    `miracl-hn:<lang>`, downloaded into `raw` once."""
     kind, _, name = dataset.partition(":") if ":" in dataset else ("beir", "", dataset)
     return {"beir": load_beir, "miracl": load_miracl, "miracl-hn": load_miracl_hn}[kind](name, raw)
 
 
 def prepare(dataset: str, work: Path, limit_queries: int | None, limit_docs: int | None) -> tuple[Path, dict, dict]:
-    """Downloads the dataset once, writes the corpus as one Markdown file per document, and returns (corpus dir,
-    queries, relevance). `beir:<name>` (or a bare BEIR name) or `miracl:<lang>`. With limits, only the first N
-    judged queries are kept and the corpus is their judged documents plus others up to `limit_docs`."""
     kind = dataset.partition(":")[0] if ":" in dataset else "beir"
     root = work / (dataset.replace(":", "-") + (f"-q{limit_queries}-d{limit_docs}" if limit_queries or limit_docs else ""))
     corpus_dir = root / "corpus"
@@ -103,7 +89,7 @@ def prepare(dataset: str, work: Path, limit_queries: int | None, limit_docs: int
     ids = sorted(q for q in judged if q in queries and any(v > 0 for v in judged[q].values()))
     ids = ids[:limit_queries] if limit_queries else ids
     wanted = {d for q in ids for d in judged[q]}
-    whole_corpus = kind != "miracl" and not limit_docs   # miracl:<lang> keeps only the judged passages
+    whole_corpus = kind != "miracl" and not limit_docs
     if not corpus_dir.exists():
         tmp = corpus_dir.with_suffix(".part")
         shutil.rmtree(tmp, ignore_errors=True)

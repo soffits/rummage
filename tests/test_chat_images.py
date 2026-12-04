@@ -1,6 +1,3 @@
-"""Pictures sent in a chat are part of the message's turn: an image vector and the text in them, found like a file's
-picture and pointing back to the message. DSH keeps the bytes in its attachment store, named by their SHA-256."""
-
 import hashlib
 import json
 
@@ -21,7 +18,6 @@ PICTURE = X.png(np.full((40, 60, 3), 255, np.uint8))
 
 
 def attach(tmp_path, data: bytes = PICTURE, media_type="image/png", name="shot.png") -> dict:
-    """An image block as DSH records it, with the bytes in the attachment store."""
     sha = hashlib.sha256(data).hexdigest()
     target = tmp_path / "attachments" / "v1" / "objects" / sha[:2] / sha
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -89,7 +85,6 @@ def test_pictures_are_found_by_the_words_in_them_and_not_embedded_again(fake_ocr
     (hit,) = Searcher(store).search("Lease agreement", None, limit=3)
     assert hit.ref == "dsh:s1#1" and hit.snippet.startswith("[picture 1]")
     assert index_all(store, source, embedders, lambda *a: None, print)["updated"] == 0
-    # the session goes on: the turn is read again, but its picture is neither embedded nor read by OCR again
     events.append(reply(3, "More about the contract."))
     source = build(tmp_path, events)
     second = index_all(store, source, embedders, lambda *a: None, print)

@@ -1,5 +1,3 @@
-"""Hermes Agent: chats in `state.db` and the transcript files in its `sessions` folder, shaped like Hermes 0.x's."""
-
 import datetime as dt
 import json
 import sqlite3
@@ -51,7 +49,6 @@ def _setup(tmp_path):
         ("bad", "user", "words that must never be indexed", T0 + 3),
         ("bad", "assistant", "no", T0 + 4),
     ])
-    # The database lost the last turn; the snapshot records later steps of the first answer differently.
     _snapshot(folder, "chat", [
         _msg("user", "what should we cook tonight"),
         {"role": "assistant", "content": "Mapo tofu, you have the tofu.", "tool_calls": [{"id": "c1"}]},
@@ -60,17 +57,14 @@ def _setup(tmp_path):
         _msg("user", [{"type": "text", "text": "is this tofu still good"}, {"type": "image_url", "image_url": {}}]),
         _msg("assistant", "Yes, it smells fine."),
     ])
-    # A background review replays the chat and asks for a review: nothing new in it.
     _snapshot(folder, "review", [
         _msg("user", "what should we cook tonight"), _msg("assistant", "Mapo tofu, you have the tofu."),
         _msg("user", "Review the conversation above and consider saving a skill."), _msg("assistant", "Nothing."),
     ])
-    # A rescued log of a session the database never got, and its snapshot repeating it.
     lost = [_msg("user", "remind me about the dentist", "2026-04-26T08:00:05"),
             _msg("assistant", "Set for Friday.", "2026-04-26T08:00:09")]
     _log(folder, "lost", lost)
     _snapshot(folder, "lost", lost)
-    # An excluded session's own file and a replay of it under another id.
     _snapshot(folder, "bad", [_msg("user", "words that must never be indexed"), _msg("assistant", "no")])
     _snapshot(folder, "bad-review", [_msg("user", "words that must never be indexed"), _msg("assistant", "no")])
     _snapshot(folder, "cron_1", [_msg("user", "run the daily report"), _msg("assistant", "done")], platform="cron")
@@ -125,9 +119,6 @@ def test_without_a_sessions_folder_only_the_database_is_read(tmp_path):
 
 
 def test_block_messages_and_the_host_clock(tmp_path):
-    """The database keeps a message with a picture as marked JSON blocks (with a note after the words a file's copy
-    lacks), and old transcript files have times without a zone, on the clock of the Hermes host (four hours
-    behind UTC, as its session ids show)."""
     utc = dt.timezone.utc
     db = tmp_path / "state.db"
     folder = tmp_path / "sessions"
@@ -143,7 +134,7 @@ def test_block_messages_and_the_host_clock(tmp_path):
                                          _msg("assistant", "At ten.", "2026-04-25T09:30:09")])
     src = HermesSource("hermes", {"db": str(db), "sessions": str(folder)})
     upserts = list(src.plan({}, {}).upserts)
-    assert len(upserts) == 2  # the log's copy of the database's message, without its trailing note, is the same turn
+    assert len(upserts) == 2
     items = {i.key.split(":")[0]: i for i in upserts}
     assert "is this mushroom safe" in src.load(items["20260425_090000_aa"])[1].text
     assert items["20260425_093000_bb"].mtime == dt.datetime(2026, 4, 25, 13, 30, 5, tzinfo=utc).timestamp()

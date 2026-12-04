@@ -37,7 +37,7 @@ FILES = {
     "/setup.exe": b"MZ" + b"\0" * 100,
     "/backup/logs.tar.gz": _tgz(),
     "/code/sort.c": b"/* quicksort */\nint partition(int *a, int lo, int hi);\n",
-    "/scans/receipt.png": b"",   # filled in by the test that reads it
+    "/scans/receipt.png": b"",
     "/.ssh/id_ed25519": b"-----BEGIN OPENSSH PRIVATE KEY-----\n",
 }
 
@@ -51,8 +51,6 @@ TOKEN_LISTING = [
 
 
 class FakeSeafile(BaseHTTPRequestHandler):
-    """Account endpoints (`/api2/`, token "secret") and one library's repo-token endpoints (token "repotok"), whose
-    download links work once, as on a server with FILESERVER_TOKEN_ONCE_ONLY."""
     requests: list[str] = []
     methods: set[str] = set()
     root_dir_id = "d1"
@@ -176,7 +174,6 @@ def test_seafile_plan_and_load(base, tmp_path, monkeypatch):
     assert plan.state["heads"] == {"r1": "c1"}
     assert plan.state["left_out"]["skipped as keys or passwords"]["examples"] == ["Docs/.ssh/id_ed25519"]
 
-    # Source code with an extension no list names is read by its content; a picture gets its image and its text.
     code = src.load(items["r1:/code/sort.c"])
     assert "int partition" in code[1].text and items["r1:/code/sort.c"].info["type"] == "text"
     picture = src.load(items["r1:/scans/receipt.png"])
@@ -191,7 +188,7 @@ def test_seafile_plan_and_load(base, tmp_path, monkeypatch):
     assert "tax/2025-return.pdf" in archive[1].text
     assert items["r1:/backup/old.zip"].info["entries"] == 51
 
-    assert len(src.load(items["r1:/setup.exe"])) == 1  # name only, never downloaded
+    assert len(src.load(items["r1:/setup.exe"])) == 1
     assert items["r1:/setup.exe"].info["unread"] == "format"
 
     tar = items["r1:/backup/logs.tar.gz"]
@@ -221,7 +218,6 @@ def test_seafile_repo_token(base, tmp_path):
     assert "one cat" in src.load(lease)[1].text
     assert "tax/2025-return.pdf" in src.load(items["r2:/backup/old.zip"])[1].text
 
-    # every range request gets its own link: the server lets each link be used once
     size = len(FILES["/backup/old.zip"])
     remote = HTTPRangeFile(lambda: src._download_url("r2", "/backup/old.zip"), size, block=4096)
     with zipfile.ZipFile(io.BufferedReader(remote, 1024)) as z:
@@ -231,14 +227,14 @@ def test_seafile_repo_token(base, tmp_path):
     FakeSeafile.requests.clear()
     again = src.plan(known, plan.state)
     assert list(again.upserts) == [] and again.removed == []
-    assert not any("recursive" in r for r in FakeSeafile.requests)  # same root folder id: the library is skipped
+    assert not any("recursive" in r for r in FakeSeafile.requests)
 
     FakeSeafile.root_dir_id = "d2"
     FakeSeafile.token_files = [dict(TOKEN_LISTING[0], id="o1b")]
     changed = src.plan(known, plan.state)
     assert [i.key for i in changed.upserts] == ["r2:/notes/lease.md"]
     assert changed.removed == ["r2:/backup/old.zip"] and changed.state["heads"] == {"r2": "d2"}
-    assert not any(r.startswith("/api2/") for r in FakeSeafile.requests)  # no account token, no account API
+    assert not any(r.startswith("/api2/") for r in FakeSeafile.requests)
 
     both = SeafileSource("all", {"url": base, "token": "secret", "library_tokens": [token]}).plan({}, {})
     assert {i.key.split(":")[0] for i in both.upserts} == {"r1", "r2"}

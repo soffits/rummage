@@ -47,16 +47,14 @@ def _when(text: str, form: str) -> float:
         return 0.0
 
 
-REF_PREFIX = "claude-code:"   # refs of the indexed turns: claude-code:<session>#<id>
+REF_PREFIX = "claude-code:"
 
 
 def _iso(when: float, offset: int = 0) -> str:
-    """A session's date as a turn's ISO time, `offset` seconds in, so turns keep their order ("" without a date)."""
     return datetime.datetime.fromtimestamp(when + offset).astimezone().isoformat() if when else ""
 
 
 def _write(path: Path, turns: list[tuple[str, str, str, str]]) -> None:
-    """A session as a Claude Code log: (id, role, text, ISO time) per turn, role `user` or `assistant`."""
     if path.exists():
         return
     records = [{"type": "user", "uuid": mid, "timestamp": time, "message": {"content": text}} if role == "user"
@@ -66,8 +64,6 @@ def _write(path: Path, turns: list[tuple[str, str, str, str]]) -> None:
 
 
 def locomo(work: Path) -> tuple[Path, list[dict]]:
-    """One JSONL log per session (every line a person's turn, id = its dia_id); questions with the sessions they
-    may search and the ids of their evidence turns."""
     data = json.loads(_fetch(LOCOMO, work / "raw" / "locomo10.json").read_text(encoding="utf-8"))
     logs = work / "logs" / "sessions"
     logs.mkdir(parents=True, exist_ok=True)
@@ -89,7 +85,6 @@ def locomo(work: Path) -> tuple[Path, list[dict]]:
 
 
 def longmemeval(work: Path, categories: list[str] | None = None) -> tuple[Path, list[dict]]:
-    """`categories`: only questions of these types (and only their histories are indexed)."""
     data = json.loads(_fetch(LONGMEMEVAL, work / "raw" / "longmemeval_s.json").read_text(encoding="utf-8"))
     logs = work / "logs" / "sessions"
     logs.mkdir(parents=True, exist_ok=True)
@@ -121,7 +116,7 @@ def build(work: Path, logs: Path, embedder_url: str | None, runtime_dir: Path | 
 
 
 MIN_Z = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0]
-MIN_WORDS = [0.5, 0.67, 0.8, 1.0, None]   # None: words alone never inject
+MIN_WORDS = [0.5, 0.67, 0.8, 1.0, None]
 
 
 RANKINGS = {
@@ -138,11 +133,6 @@ RANKINGS = {
 
 
 def evaluate(config: Path, questions: list[dict], embedder_url: str | None, threads: int) -> dict:
-    """Per ranking of `RANKINGS` (`default` is rummage's, `before` the ranking before the recency and script terms):
-    recall's selection at its defaults (`rummage recall`: the model's recall gate, 3 for EmbeddingGemma 2; words
-    0.67, 4 items, 1,500 characters), recall as leads, and where plain search puts the newest evidence. The
-    default ranking also gets the selection over a grid of the two thresholds, to show what a stricter setting
-    trades away."""
     from rummage import config as C
     from rummage import models as M
     from rummage import runtime as R
@@ -188,8 +178,6 @@ def _session(hit) -> str:
 
 
 def _newest_evidence(asked: list) -> dict:
-    """Where plain search puts the newest answer session (LongMemEval: when the answer changed over time, the
-    latest says what is true now): is it among the first 1, 3 or 5 results?"""
     found = {k: [] for k in (1, 3, 5)}
     for q, hits, _, _ in asked:
         latest = max((s for s in q.get("answer_sessions", ()) if s in q["dates"]), key=q["dates"].get, default=None)
@@ -223,9 +211,6 @@ def _measure(asked: list, recall_gate: float) -> dict:
     from rummage.search import gate_for
 
     def pointers(order: str) -> dict:
-        """Recall as leads: the items that pass its thresholds, best first or newest first, as pointers the agent
-        then opens; is the evidence among the first 3, 5 or 10, and how often is nothing shown although the
-        evidence is in plain search's top 20?"""
         found = {k: [] for k in (3, 5, 10)}
         silent = []
         for q, hits, goods, count in asked:
@@ -258,10 +243,7 @@ def summarize(rows: list[dict], by_category: bool = False) -> dict:
            "recall_hit_rate": rate(answerable, "hit"),
            "recall_silent_when_answerable": rate([dict(r, s=r["injected"] == 0) for r in answerable], "s"),
            "false_injection_rate": rate([dict(r, f=r["injected"] > 0) for r in unanswerable], "f"),
-           # share of injected items, on answerable questions, that are an evidence turn / answer session
            "injection_precision": round(sum(r["good_items"] for r in answerable) / injected, 4) if injected else None,
-           # on unanswerable questions that still carry an evidence turn (LoCoMo's adversarial ones name the
-           # other speaker): how often what was injected is that turn
            "unanswerable_injected_evidence": rate([r for r in unanswerable if r["injected"]], "hit"),
            "search_top10_evidence": rate(answerable, "top10"),
            "mean_items_injected": round(statistics.fmean(r["injected"] for r in rows), 2) if rows else None}

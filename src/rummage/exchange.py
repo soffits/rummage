@@ -1,21 +1,3 @@
-"""`rummage export` and `rummage import`: an index as plain files, so it moves to another machine or another
-storage engine without embedding anything again.
-
-Format `rummage.export.v2`, a folder:
-
-- `manifest.json`: `format`, `model` (the version of the model whose vectors these are; vectors only mix with ones
-  of the same version), `dim`, `dtype` (`float16`, little-endian), `items`, `segments`, `vectors`.
-- `items.jsonl`: one item per line: `source`, `key`, `kind`, `title`, `ref`, `mtime`, `fingerprint`, `info`, and
-  `segments`, each `{kind, loc, text, lines, input, hash, vector}` where `input` is what a text model reads
-  (`[title, text]`, before its prompt), `hash` what the vector was made from, and `vector` a row number in
-  `vectors.f16` or null (not made yet).
-- `vectors.f16`: the vectors, `dim` float16 values per row, one row after another.
-- `state.json`: each source's read position, so the next index run goes on from where the exported one stopped.
-- `opened.jsonl`: which results were opened after which searches (the feedback that nudges ranking).
-
-Only the active model's vectors travel; a switch under way starts again on the other side.
-"""
-
 from __future__ import annotations
 
 import json
@@ -58,7 +40,6 @@ def export(store: Store, folder: Path) -> dict:
 
 
 def load(store: Store, folder: Path) -> dict:
-    """Puts an export into `store`, which must be empty; its model becomes the index's."""
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("format") != FORMAT:
         raise ValueError(f"{folder} is not a {FORMAT} export")

@@ -1,6 +1,3 @@
-"""Switching embedding models: the old model answers until the new one is complete, then one swap; the switch
-survives a stop halfway, can be cancelled, rolled back and pruned; an index from before profiles keeps its vectors."""
-
 import hashlib
 import json
 import sqlite3
@@ -21,8 +18,6 @@ SMALL = {"small": {"url": "http://127.0.0.1:9/v1", "dim": 64, "query": "q: {text
 
 
 class TopicModel:
-    """Vectors from the words of a text (each word a fixed random direction) plus a strong topic direction, so
-    meaning search has a right answer and a piece of a passage finds its passage. Deterministic across runs."""
 
     def __init__(self, dim):
         self.dim, self.seen = dim, []
@@ -48,7 +43,6 @@ class TopicModel:
 
 
 class BlindModel(TopicModel):
-    """A model that reads nothing: every text gets an unrelated direction."""
 
     def texts(self, texts):
         self.seen += texts
@@ -90,7 +84,6 @@ def test_switch_builds_beside_the_old_model_and_swaps_once_complete(tmp_path):
     assert active.version == PROFILE.version and building.name == "small"
     new = _new()
 
-    # Stop after two batches: searches still use the old model, and the record says how far it got.
     from rummage import indexer as I
 
     def two_batches(made, _):
@@ -103,7 +96,6 @@ def test_switch_builds_beside_the_old_model_and_swaps_once_complete(tmp_path):
     assert info["phase"] == "embedding" and 0 < info["done"] < info["total"]
     assert info["sources"]["notes"]["total"] == info["total"]
 
-    # A new note arriving meanwhile gets the old model's vector at once and the new model's in the build.
     (notes / "late.md").write_text("A late note about the train to Montreal on Friday.", encoding="utf-8")
     index_source(store, source, [old, new], print, print)
     report = embed_models(store, old, new, SMALL, print)
@@ -113,7 +105,7 @@ def test_switch_builds_beside_the_old_model_and_swaps_once_complete(tmp_path):
     assert rec["phase"] == "swapped" and rec["compare"]["new"]["queries"] > 0
     assert _hits(store, new.model, "q: lease", new.version)[0].startswith("n")
     assert all("lease" in (notes / r).read_text() for r in _hits(store, new.model, "q: lease", new.version))
-    assert PROFILE.version in store.models()        # kept for a rollback
+    assert PROFILE.version in store.models()
 
     back = switch.rollback(store)
     assert store.model == PROFILE.version and back["to"] == PROFILE.version
@@ -127,10 +119,10 @@ def test_a_stopped_switch_goes_on_where_it_stopped(tmp_path):
     switch.reconcile(store, SMALL, "small")
     first = _new()
     from rummage import indexer as I
-    I.embed_pending(store, first, print, batch=4, after_batch=lambda made, _: True)   # killed after one batch
+    I.embed_pending(store, first, print, batch=4, after_batch=lambda made, _: True)
     store.close()
 
-    store = Store(tmp_path / "index.db")   # a new process
+    store = Store(tmp_path / "index.db")
     active, building = switch.reconcile(store, SMALL, "small")
     assert building.name == "small" and switch.record(store)["phase"] == "embedding"
     second = _new()
@@ -264,7 +256,6 @@ def test_set_model_keeps_the_rest_of_the_config(tmp_path):
 
 
 def _space_store(tmp_path, rotate):
-    """400 passages in 12 topics; model B is model A's space turned around (same geometry, other coordinates)."""
     rng = np.random.default_rng(0)
     centres = rng.normal(size=(12, PROFILE.dim))
     turn = np.linalg.qr(rng.normal(size=(PROFILE.dim, PROFILE.dim)))[0] if rotate else np.eye(PROFILE.dim)
@@ -291,9 +282,9 @@ def test_calibration_maps_thresholds_by_the_share_they_let_through(tmp_path):
     cal, how = K.calibrate(store, "b", old_q @ turn.T, sample, (PROFILE.version, M.ANCHOR, old_q))
     assert "matched" in how
     for key, value in M.ANCHOR.as_dict().items():
-        assert abs(getattr(cal, key) - value) < 0.02, key        # same geometry: same thresholds
+        assert abs(getattr(cal, key) - value) < 0.02, key
     shifted, _ = K.calibrate(store, "b", old_q @ turn.T, sample, (PROFILE.version, M.Calibration(gate=1.0), old_q))
-    assert shifted.gate < cal.gate                                 # a lower old gate lets more through: lower new gate
+    assert shifted.gate < cal.gate
     alone, how = K.calibrate(store, "b", old_q @ turn.T, sample, None)
     assert "default model" in how and alone.gate > 0
     store.close()
@@ -339,7 +330,7 @@ def test_an_openai_compatible_endpoint(tmp_path):
     try:
         e = RemoteEmbedder(profile.url, profile)
         e.start()
-        rows = e.texts(["short", "x" * 300])         # too long for 64 tokens and no /tokenize: split by size
+        rows = e.texts(["short", "x" * 300])
         assert rows.shape == (2, 3) and np.allclose(rows[0], [1 / 3, 2 / 3, 2 / 3])
         assert all(auth == "Bearer sk-test" and model == "embed-small" for auth, model, _ in seen)
         assert max(len(t) for _, _, inputs in seen for t in inputs) <= 128

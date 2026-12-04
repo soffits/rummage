@@ -1,20 +1,3 @@
-"""Scopes: one index, but what a query sees depends on the folder it runs in.
-
-A scope is a set of folders plus what queries from there see: whatever lies under those folders (files of any
-source whose root covers them, chat turns recorded in them) and, for a configured scope, whole sources it names.
-
-From a query's folder (an agent's working directory), the deepest of these wins:
-
-- a configured scope (`[scopes.<name>]` with `dirs` and `sources`) whose folder holds it;
-- a project: the git repository holding it (one scope for the repo and its worktrees) when a source reads files in
-  it, or the root of a `local` source holding it; a configured scope at the same depth wins over a project. A
-  repository nothing reads yet is no scope: the query falls through to the default and says how to add it;
-- otherwise `default_scope`: `"all"` (everything) or a configured scope's name.
-
-`local = true` sources (a project's own files) are seen only by queries from inside their root, whatever the scope;
-`--all` sees everything. No judgment about content: scopes only filter by where items are.
-"""
-
 from __future__ import annotations
 
 import fnmatch
@@ -30,12 +13,12 @@ ALL = "all"
 
 @dataclass
 class Resolved:
-    name: str                    # "all", a configured scope's name, or the project folder's name
-    kind: str                    # "all", "scope", "project", or "everything" (--all)
-    folder: str | None           # the folder that decided it
-    within: Within | None        # None: no filter at all
+    name: str
+    kind: str
+    folder: str | None
+    within: Within | None
     folders: list[str]
-    note: str | None = None      # something the person should know about how the scope was picked
+    note: str | None = None
 
     def describe(self) -> dict:
         out: dict = {"name": self.name, "kind": self.kind, "folder": self.folder}
@@ -48,15 +31,12 @@ class Resolved:
         return out
 
     def limited(self) -> bool:
-        """Whether the query saw only part of the index."""
         return self.within is not None and not (self.within.everything and not self.within.hidden)
 
     def worth_saying(self) -> bool:
-        """Whether text output should say what this query saw: it saw part of the index, or the scope has a note."""
         return self.limited() or bool(self.note)
 
     def line(self) -> str:
-        """One sentence for text output: what this query saw and how to see more."""
         note = f" ({self.note})" if self.note else ""
         if self.kind == "everything":
             return "scope: everything (--all)" + note
@@ -78,8 +58,6 @@ def _under(path: str, folder: str) -> bool:
 
 
 def repo_folders(path: Path) -> list[Path]:
-    """The git repository holding `path`: its main folder first, then its other worktrees. Empty outside git.
-    Reads `.git` files directly (no git process), so it costs a few stats."""
     for folder in (path, *path.parents):
         dotgit = folder / ".git"
         if dotgit.is_dir():
@@ -96,7 +74,7 @@ def repo_folders(path: Path) -> list[Path]:
             try:
                 common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
             except OSError:
-                common = gitdir   # a submodule: a repository of its own
+                common = gitdir
             top = common.parent if common.name == ".git" and common != gitdir else folder
             break
     else:
@@ -113,7 +91,6 @@ def repo_folders(path: Path) -> list[Path]:
 
 
 def source_roots(cfg: C.Config) -> dict[str, str]:
-    """Configured sources that read a folder (a `root` setting, refs relative to it), by name."""
     return {name: folder_key(spec["root"]) for name, spec in cfg.sources.items() if spec.get("root")}
 
 
@@ -123,12 +100,10 @@ def local_sources(cfg: C.Config) -> dict[str, str]:
 
 
 def read_by_a_source(cfg: C.Config, folders: list[str]) -> bool:
-    """Whether some source reads files in any of `folders` (its root holds one of them or lies inside one)."""
     return any(_under(folder, root) or _under(root, folder) for root in source_roots(cfg).values() for folder in folders)
 
 
 def within(cfg: C.Config, folders: list[str], patterns: list[str], here: str | None) -> Within:
-    """What a scope over `folders` (normalised) that also sees the sources matching `patterns` sees from `here`."""
     hidden = [name for name, root in local_sources(cfg).items() if here is None or not _under(here, root)]
     if "*" in patterns:
         return Within(everything=True, hidden=hidden)
@@ -147,12 +122,11 @@ def within(cfg: C.Config, folders: list[str], patterns: list[str], here: str | N
 
 
 def resolve(cfg: C.Config, cwd: str | os.PathLike | None, everything: bool = False) -> Resolved:
-    """The scope of a query run in `cwd`. `everything` (--all) sees the whole index."""
     if everything:
         return Resolved(ALL, "everything", None, None, [])
     here = folder_key(cwd) if cwd else None
     unindexed: str | None = None
-    best: tuple[int, int, str, str, str, list[str], list[str]] | None = None   # depth, rank, kind, name, folder...
+    best: tuple[int, int, str, str, str, list[str], list[str]] | None = None
 
     def consider(kind: str, name: str, folder: str, folders: list[str], patterns: list[str], rank: int) -> None:
         nonlocal best

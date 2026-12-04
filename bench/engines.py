@@ -1,7 +1,3 @@
-"""The engines a benchmark can run, each over the same folder of Markdown files. Each returns
-`(index_seconds, index_bytes, {query id: [ranked file names]}, [latency per query])`, or for the ablations a dict
-of such rankings per variant."""
-
 from __future__ import annotations
 
 import json
@@ -11,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-DEPTH = 100   # ranked results kept per query (recall@100)
+DEPTH = 100
 
 
 def dir_size(path: Path) -> int:
@@ -34,9 +30,6 @@ def _rummage_config(corpus: Path, home: Path, runtime_dir: Path | None, threads:
 
 
 def _index_rummage(config: Path, embedder_url: str | None) -> None:
-    """Builds or resumes the index, then refuses to go on with one that is not whole: passages still waiting for a
-    vector, or vectors from a model other than the remote embedder's (the indexer falls back to the local model
-    when the remote one does not answer at the start)."""
     from rummage import config as C
     from rummage import models as M
     from rummage import runtime as R
@@ -102,9 +95,6 @@ VARIANTS = {
 
 def run_rummage_ablations(corpus: Path, queries: dict, home: Path, runtime_dir: Path | None, threads: int,
                           embedder_url: str | None = None) -> dict[str, dict]:
-    """Every ranking variant over one index (built or resumed here): the same vectors, so only the ranking differs.
-    Queries are embedded by `embedder_url` when given, so this also runs rummage's ranking over another model's
-    vectors, which `rummage search` can't (it embeds queries with the pinned local model)."""
     from rummage import config as C
     from rummage import models as M
     from rummage import runtime as R
@@ -137,7 +127,6 @@ def run_rummage_ablations(corpus: Path, queries: dict, home: Path, runtime_dir: 
 
 def run_rummage_keywords(corpus: Path, queries: dict, home: Path, runtime_dir: Path | None, threads: int,
                          embedder_url: str | None = None) -> dict[str, dict]:
-    """rummage's ranking with other keyword sides (`bench/keywords.py`), each with the vectors and alone."""
     import keywords as K
     from rummage import config as C
     from rummage import runtime as R
@@ -199,8 +188,6 @@ def run_fidx(corpus: Path, queries: dict, home: Path, threads: int, profile: str
 
 
 def run_qmd(corpus: Path, queries: dict, home: Path, threads: int, mode: str, model: str | None = None) -> tuple:
-    """`mode`: search (BM25), vsearch (vectors) or query (hybrid with qmd's reranker). `model`: an embedding GGUF
-    for `QMD_EMBED_MODEL` (qmd's own default otherwise)."""
     env = dict(os.environ, XDG_CACHE_HOME=str(home / "qmd-cache"), XDG_CONFIG_HOME=str(home / "qmd-config"))
     if model:
         env["QMD_EMBED_MODEL"] = model
@@ -208,7 +195,6 @@ def run_qmd(corpus: Path, queries: dict, home: Path, threads: int, mode: str, mo
     started = time.monotonic()
     subprocess.run(qmd + ["collection", "add", str(corpus), "--name", "corpus"], env=env, check=False)
     if mode != "search":
-        # qmd stops embedding after 30 minutes unless told otherwise; a partial index would score far too low.
         subprocess.run(["nice", "-n", "15", *qmd, "embed", "--timeout", "0"], env=env, check=True)
         status = subprocess.run(qmd + ["status"], env=env, capture_output=True, text=True).stdout
         pending = re.search(r"Pending:\s*(\d+)", status)

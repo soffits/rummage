@@ -1,17 +1,3 @@
-"""Chats in a Hermes Agent `state.db`, opened read-only and immutable, and optionally the transcript files in its
-`sessions` folder.
-
-Only sessions from the chat front ends are read (cron, subagent and tool sessions are the agent talking to itself).
-A person's message is a `user` message that isn't one of Hermes's injected notices; the turn runs until the next
-one. Sessions in `exclude_sessions` are never read.
-
-Hermes also keeps transcripts as files: `session_<id>.json` snapshots (older versions) and `<id>.jsonl` logs of
-messages it couldn't write to the database. They mostly repeat the database and each other (a background review
-session replays the whole chat it reviews), so a turn from a file is kept only when no database turn and no file turn
-read before it has the same message and reply. Turns of excluded sessions count as seen, so a replay of one is never
-read either.
-"""
-
 from __future__ import annotations
 
 import bisect
@@ -29,26 +15,21 @@ from rummage.chats import (Turn, keep_chars, people_map, turn_item, ChatSource, 
                            text_blocks)
 
 DEFAULT_FRONTENDS = ["telegram", "desktop", "tui", "api_server"]
-# Injected by Hermes itself, not typed by a person.
 DEFAULT_INJECTED = [
     "[IMPORTANT", "[CONTEXT COMPACTION", "[ASYNC DELEGATION", "[Your active task list", "[Cron delivery",
     "[System note", "[SYSTEM", "[STILL IN PROGRESS", "[Background process", "[Note",
     "Review the conversation above", "You've reached the maximum",
 ]
-# Hermes stores a message made of blocks (text and pictures) as this marker and the blocks' JSON.
 BLOCKS_MARK = "\x00json:"
 SESSION_TIME = re.compile(r"(?:^|_)(\d{8}_\d{6})(?:_|$)")
-# Notes Hermes puts after a person's words, not always in both records of a message ("[screenshot]").
 TRAILING_NOTICES = re.compile(r"(?:\s*\[[^\]\n]{0,300}\])+\s*\Z")
 SNAPSHOT_PREFIX = "session_"
-# File turns are keyed `<session>:<kind>-<index in the file>`; database turns by their numeric message id.
 SNAPSHOT, LOG = "json", "jsonl"
 
-Row = tuple[str, str, str, float]   # (message id, role, text, epoch seconds)
+Row = tuple[str, str, str, float]
 
 
 def hermes_home() -> Path:
-    """Hermes Agent's home: `$HERMES_HOME`, else `%LOCALAPPDATA%\\hermes` on Windows and `~/.hermes` elsewhere."""
     if os.environ.get("HERMES_HOME"):
         return Path(os.environ["HERMES_HOME"])
     if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
@@ -66,7 +47,6 @@ def _text(content) -> str:
 
 
 def _id_time(sid: str) -> float | None:
-    """The time in a session id, read as UTC: ids and old transcript times are on the Hermes host's clock."""
     m = SESSION_TIME.search(sid)
     try:
         return dt.datetime.strptime(m.group(1), "%Y%m%d_%H%M%S").replace(tzinfo=dt.timezone.utc).timestamp()
@@ -75,9 +55,6 @@ def _id_time(sid: str) -> float | None:
 
 
 class Clock:
-    """How far the Hermes host's clock was from UTC around a session, from the sessions the database has (their
-    id's time against their real start), so the zone-less times of old transcript files land at the right moment
-    even when the host changed time zones."""
 
     def __init__(self, db: sqlite3.Connection):
         pairs = sorted((t, round((start - t) / 900) * 900) for sid, start in
@@ -87,7 +64,6 @@ class Clock:
         self.offsets = [o for _, o in pairs]
 
     def offset(self, sid: str) -> float | None:
-        """Seconds to add to a time read as UTC; None when nothing tells (then it's this machine's clock)."""
         t = _id_time(sid)
         if t is None or not self.times:
             return None
@@ -97,8 +73,6 @@ class Clock:
 
 
 def _when(value, offset: float | None) -> float:
-    """Epoch seconds of a transcript time: numbers and times with a zone as they are, zone-less ones on the host's
-    clock."""
     if isinstance(value, str) and value:
         try:
             parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -119,8 +93,6 @@ def _said(turn: Turn) -> str:
 
 
 def _identity(turn: Turn) -> str:
-    """The message and the start of its answer: later steps of an answer are recorded differently by the database
-    and the files."""
     return _said(turn) + said_key(turn.replies[0] if turn.replies else "")
 
 
@@ -158,7 +130,6 @@ class HermesSource(ChatSource):
         return self.unknown
 
     def _session(self, db: sqlite3.Connection, sid: str) -> tuple[str, str, str] | None:
-        """`(front end, speaker, title)` of a session the database knows."""
         row = db.execute("SELECT source, user_id, title, origin_json FROM sessions WHERE id = ?", (sid,)).fetchone()
         if not row:
             return None
@@ -196,7 +167,6 @@ class HermesSource(ChatSource):
             f"WHERE m.id > ? AND s.source IN ({marks})", [since, *self.frontends])]
 
     def _files(self) -> dict[str, list[Path]]:
-        """Each session's transcript files, the log (which has message times) before the snapshot."""
         files: dict[str, list[Path]] = {}
         if self.sessions_dir and self.sessions_dir.is_dir():
             for path in sorted(self.sessions_dir.glob("*.jsonl")):
@@ -222,7 +192,7 @@ class HermesSource(ChatSource):
                 meta = json.loads(path.read_text(encoding="utf-8"))
                 messages = [m for m in meta.get("messages") or [] if isinstance(m, dict)]
         except (OSError, ValueError, AttributeError):
-            return []  # mid-write or not a transcript: read again when the folder next changes
+            return []
         known = self._session(db, sid)
         source = meta.get("platform") or (known[0] if known else "")
         if source not in self.frontends:
@@ -238,9 +208,6 @@ class HermesSource(ChatSource):
         return self._turns(sid, rows, speaker, title, source)
 
     def _new_file_turns(self, db: sqlite3.Connection, files: dict[str, list[Path]]) -> Iterator[Turn]:
-        """File turns no database turn and no earlier file turn has; an excluded session's turns only count as
-        seen. A message without an answer is seen when the same words were sent anywhere (Hermes sends it again in
-        the session that continues a broken one)."""
         seen: set[str] = set()
         said: set[str] = set()
 

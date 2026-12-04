@@ -1,22 +1,3 @@
-"""Readers for the files other memory systems export, one per system. Each turns a file's bytes into `Memory`
-records: the memory's text and whatever the file says about when, about whom and by which agent. Nothing else is
-taken over; vectors in the file are ignored, since rummage embeds the text with its own model.
-
-- `mem0`: the JSON of `Memory.get_all()` (open source, `{"results": [...]}`), `MemoryClient.get_all()` (platform,
-  `{"count", "next", "previous", "results"}`), `mem0 list --output json` (`{"status", "command", "data": [...]}`) or a
-  bare list of those entries, as `.json` or one entry per line in `.jsonl`. An entry is `{id, memory, created_at,
-  updated_at, user_id, agent_id, run_id, app_id, actor_id, role, categories, metadata, ...}`.
-- `letta`: an Agent File (`.af`, the JSON Letta's `export` writes): its memory blocks (`blocks`, each `{id, label,
-  value, description}`, tied to agents by their `block_ids`; older files hold `core_memory` in one agent), and lists
-  of archival passages as the passages API returns them (`[{id, text, created_at, agent_id, tags}]`). Agent Files
-  carry no archival passages, so those come only from such a list.
-- `zep`: facts (edges) of a Zep or Graphiti graph as listed by `graph.edge.get_by_user_id` / `get_by_graph_id` or
-  Graphiti's `EntityEdge` dump: `[{uuid, fact, name, created_at, valid_at, invalid_at, expired_at, ...}]`, bare or
-  under `edges` (as in a subgraph `{nodes, edges}`).
-- `lines`: a plain list in a text or Markdown file, one memory per line, optionally `[YYYY-MM-DD] - ` or `YYYY-MM-DD - `
-  in front (other dates stay in the text): what a chat assistant's own memory page or an "export my memories" prompt gives (ChatGPT, Claude, Gemini).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -33,7 +14,7 @@ from rummage.chats import iso_time
 class Memory:
     id: str
     text: str
-    time: float = 0.0             # when it was last true or written, epoch seconds; 0 when the file doesn't say
+    time: float = 0.0
     user: str = ""
     agent: str = ""
     extra: dict = field(default_factory=dict)
@@ -44,18 +25,14 @@ def _stable_id(text: str) -> str:
 
 
 def _json(raw: bytes, path: Path):
-    """A `.jsonl` file as the list of its lines' objects, anything else as one JSON document."""
     text = raw.decode("utf-8-sig")
     if path.suffix == ".jsonl":
         return [json.loads(line) for line in text.splitlines() if line.strip()]
     data = json.loads(text)
-    # Some exporters write the document as one JSON string (encoded twice); unwrap it.
     return json.loads(data) if isinstance(data, str) else data
 
 
 def _entries(data, *keys: str) -> list:
-    """The list of records in a document: the document itself when it is a list, else the first list found under
-    `keys`, looking one envelope deep (`{"results": {"results": [...]}}` from older mem0 versions)."""
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
@@ -108,7 +85,7 @@ def _agent_file(data: dict) -> Iterator[Memory]:
     when = iso_time(data.get("created_at"))
     agents = [a for a in data.get("agents") or [] if isinstance(a, dict)]
     blocks = [b for b in data.get("blocks") or [] if isinstance(b, dict)]
-    if "core_memory" in data:   # the first Agent File version: one agent, its blocks inline
+    if "core_memory" in data:
         agents = [{"name": data.get("name"), "block_ids": [b.get("id") for b in data["core_memory"]]}]
         blocks = [b for b in data["core_memory"] if isinstance(b, dict)]
     owners: dict[str, list[str]] = {}
@@ -134,7 +111,6 @@ def zep(raw: bytes, path: Path) -> Iterator[Memory]:
         text = _str(e["fact"])
         extra = {k: e[k] for k in ("name", "source_node_name", "target_node_name", "valid_at", "invalid_at",
                                    "expired_at", "created_at") if e.get(k)}
-        # A fact that stopped being true says so in its text, so whoever reads it sees it without the metadata.
         ended = e.get("invalid_at") or e.get("expired_at")
         if ended:
             text += f" (no longer true since {str(ended)[:10]})"
@@ -147,8 +123,6 @@ _DATE = re.compile(r"^\s*\[?(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?)\]
 
 
 def lines(raw: bytes, path: Path) -> Iterator[Memory]:
-    """With a fenced code block in the file (the answer to an export prompt pasted whole), only the lines inside
-    fences are memories; the assistant's words around them are not."""
     all_lines = raw.decode("utf-8-sig", "replace").splitlines()
     has_fence = any(line.strip().startswith("```") for line in all_lines)
     fenced = False
@@ -172,8 +146,6 @@ def lines(raw: bytes, path: Path) -> Iterator[Memory]:
 
 Reader = Callable[[bytes, Path], Iterator[Memory]]
 
-# Each format: its reader, the system it comes from (unknown for a plain list: the `origin` setting names it), and
-# the file endings read when a folder is given.
 FORMATS: dict[str, tuple[Reader, str, tuple[str, ...]]] = {
     "mem0": (mem0, "mem0", (".json", ".jsonl")),
     "letta": (letta, "Letta", (".af", ".json")),

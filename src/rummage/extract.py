@@ -1,12 +1,3 @@
-"""Text out of file bytes, without writing anything to disk: plain text, Office Open XML and OpenDocument (zip + XML),
-the older binary Office formats (`legacy_office.py`), Apple iWork (`iwork.py`), Jupyter notebooks, HTML, PDF (pypdf;
-scanned pages rendered with pypdfium2 when installed), RTF, EPUB, saved mail (.eml), and the list of names inside
-archives.
-
-Each reader takes a seekable binary file object, so an archive's listing can be read over HTTP range requests
-without fetching the whole file.
-"""
-
 from __future__ import annotations
 
 import codecs
@@ -27,8 +18,6 @@ from . import iwork
 from . import legacy_office
 from .limits import Cut, Limits
 
-# pypdf logs each repair it makes to a malformed PDF as a warning, on stderr when nothing else handles it; the text it
-# recovers is the result, and a page it can't read is left empty.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 TEXT = {".md", ".markdown", ".txt", ".text", ".rst", ".org", ".tex", ".csv", ".tsv", ".log", ".json", ".yaml",
@@ -40,7 +29,7 @@ IWORK = iwork.SUFFIXES
 NOTEBOOK = {".ipynb"}
 PDF = {".pdf"}
 IMAGES = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".heic", ".heif", ".tif", ".tiff"}
-NATIVE_IMAGES = {".jpg", ".jpeg", ".png", ".bmp"}   # read by the model's own image loader as they are
+NATIVE_IMAGES = {".jpg", ".jpeg", ".png", ".bmp"}
 AUDIO = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".oga", ".opus", ".wma", ".amr", ".aiff", ".aif"}
 VIDEO = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg", ".ts", ".3gp"}
 RTF = {".rtf"}
@@ -99,8 +88,6 @@ SNIFF_BYTES = 8192
 
 
 def is_text(data: bytes) -> bool:
-    """Whether bytes are text by their content: no NUL in the first few KB, and they decode as UTF-8 (a character
-    cut at the end of the sample is fine). Source code, configs and notes of any extension pass; binaries don't."""
     head = data[:SNIFF_BYTES]
     if b"\0" in head:
         return False
@@ -112,7 +99,6 @@ def is_text(data: bytes) -> bool:
 
 
 def sniffable(name: str) -> bool:
-    """A file with no reader of its own whose content may still be text (not a known binary format)."""
     return kind_of(name) == "name" and suffix(name) not in NAME_ONLY
 
 
@@ -153,7 +139,6 @@ def html_text(data: bytes) -> str:
 
 
 def _xml_text(xml: bytes, paragraph_tags: tuple[str, ...]) -> str:
-    """The text of each paragraph-level element, one per line."""
     out: list[str] = []
     for _, element in ElementTree.iterparse(io.BytesIO(xml), events=("end",)):
         if element.tag.rsplit("}", 1)[-1] in paragraph_tags:
@@ -163,7 +148,6 @@ def _xml_text(xml: bytes, paragraph_tags: tuple[str, ...]) -> str:
 
 
 def office_text(fh) -> str:
-    """Word paragraphs, each slide's text and speaker notes, each sheet's name and rows, OpenDocument paragraphs."""
     with zipfile.ZipFile(fh) as z:
         names = z.namelist()
         parts: list[str] = []
@@ -175,13 +159,12 @@ def office_text(fh) -> str:
             parts.append(_xml_text(z.read(n), ("p",)))
         if "xl/workbook.xml" in names:
             parts.append(_sheets_text(z, names))
-        if "content.xml" in names:  # OpenDocument
+        if "content.xml" in names:
             parts.append(_xml_text(z.read("content.xml"), ("p", "h")))
     return re.sub(r"\n{3,}", "\n\n", "\n".join(parts)).strip()
 
 
 def _sheets_text(z: zipfile.ZipFile, names: list[str]) -> str:
-    """Each worksheet as its name, then one line per row with its cells separated by tabs."""
     shared = []
     if "xl/sharedStrings.xml" in names:
         shared = [t for t in _xml_text(z.read("xl/sharedStrings.xml"), ("si",)).split("\n")]
@@ -210,14 +193,11 @@ def _sheets_text(z: zipfile.ZipFile, names: list[str]) -> str:
     return "\n".join(out)
 
 
-# A page with less text than this is a scan, a picture or a slide: its rendered image is embedded as well.
 MIN_PAGE_TEXT = 200
-PAGE_BUDGET = 280            # image tokens for a rendered page: enough to read print
+PAGE_BUDGET = 280
 
 
 def notebook_text(data: bytes) -> str:
-    """A Jupyter notebook's cells in order: Markdown and code as written, then each code cell's text output (printed
-    lines, plain-text results and errors); pictures and HTML outputs are left out."""
     import json
 
     def joined(value) -> str:
@@ -237,8 +217,6 @@ def notebook_text(data: bytes) -> str:
 
 
 def pdf_pages(fh, limits: Limits) -> tuple[list[str], int, list[Cut]]:
-    """Each page's text, up to `max_pdf_pages` pages and `max_chars` characters in all; the PDF's page count; what
-    the limits cut."""
     try:
         from pypdf import PdfReader
     except ImportError as error:
@@ -247,7 +225,7 @@ def pdf_pages(fh, limits: Limits) -> tuple[list[str], int, list[Cut]]:
     reader = PdfReader(fh)
     try:
         total = len(reader.pages)
-    except FileNotDecryptedError:   # opening it needs a password: kept by name, saying why
+    except FileNotDecryptedError:
         return [], None, [Cut("PDF text", 0, None, "pages", None, "it needs a password to open")]
     pages: list[str] = []
     chars = 0
@@ -267,7 +245,6 @@ def pdf_pages(fh, limits: Limits) -> tuple[list[str], int, list[Cut]]:
 
 
 def render_page(data: bytes, number: int, budget: int) -> bytes:
-    """Page `number` (from 1) of a PDF as PNG bytes, sized to fill `budget` of the model's image tokens."""
     from .media import frame_size
 
     return _render(data, number, lambda width, height: (frame_size(int(width), int(height), budget)
@@ -275,12 +252,11 @@ def render_page(data: bytes, number: int, budget: int) -> bytes:
 
 
 def page_picture(data: bytes, number: int, longest: int) -> bytes:
-    """Page `number` (from 1) of a PDF as PNG bytes, `longest` pixels on its long side (for reading its text)."""
     return _render(data, number, lambda width, height: longest / max(width, height))
 
 
 def _render(data: bytes, number: int, scale) -> bytes:
-    import pypdfium2   # optional: rummage[pdf-scans]
+    import pypdfium2
 
     document = pypdfium2.PdfDocument(data)
     try:
@@ -293,7 +269,6 @@ def _render(data: bytes, number: int, scale) -> bytes:
 
 
 def png(rgb) -> bytes:
-    """An RGB array (height x width x 3, uint8) as PNG bytes."""
     import struct
     import zlib
 
@@ -314,8 +289,6 @@ _RTF_TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-
 
 
 def rtf_text(data: bytes) -> str:
-    """The text of an RTF document: groups that hold fonts, styles, pictures and metadata are skipped, `\\'hh`
-    bytes are read in the document's code page, `\\uN` as Unicode."""
     source = data.decode("latin-1")
     codepage = "cp1252"
     if m := re.search(r"\\ansicpg(\d+)", source):
@@ -381,7 +354,6 @@ def rtf_text(data: bytes) -> str:
 
 
 def epub_text(fh) -> str:
-    """An EPUB's chapters in reading order (the package's spine), as text."""
     with zipfile.ZipFile(fh) as z:
         container = ElementTree.fromstring(z.read("META-INF/container.xml"))
         package = next(el.get("full-path") for el in container.iter() if el.tag.rsplit("}", 1)[-1] == "rootfile")
@@ -401,7 +373,6 @@ def epub_text(fh) -> str:
 
 
 def eml_text(data: bytes, limits: Limits) -> tuple[str, list[Cut]]:
-    """A saved mail: its headers, its body (plain text, else the HTML's text) and the text of attached documents."""
     import email
     import email.policy
 
@@ -423,7 +394,7 @@ def eml_text(data: bytes, limits: Limits) -> tuple[str, list[Cut]]:
             continue
         try:
             text, clipped = bytes_text(name, payload, limits)
-        except (legacy_office.Locked, ImportError):   # encrypted, or its reader's extra isn't installed
+        except (legacy_office.Locked, ImportError):
             text, clipped = None, []
         parts.append(f"Attachment: {name}" + (f"\n{text}" if text else ""))
         cuts += clipped
@@ -431,9 +402,6 @@ def eml_text(data: bytes, limits: Limits) -> tuple[str, list[Cut]]:
 
 
 def bytes_text(name: str, data: bytes, limits: Limits, kind: str | None = None) -> tuple[str | None, list[Cut]]:
-    """The text of a document given as bytes (text, HTML, Office/OpenDocument, older Office, iWork, a notebook, PDF,
-    RTF, EPUB, a saved mail) cut to the limits, and what was cut; None for other kinds. Raises
-    `legacy_office.Locked` for an encrypted Office file. `kind`: the kind the caller found from the content."""
     if kind is None:
         kind = kind_of(name)
         if sniffable(name) and is_text(data):
@@ -470,17 +438,16 @@ def bytes_text(name: str, data: bytes, limits: Limits, kind: str | None = None) 
 
 
 def archive_names(fh, name: str, limits: Limits) -> tuple[list[str], list[Cut]]:
-    """The names inside an archive, at most `max_archive_names`, and the cut when there were more."""
     s = suffix(name)
     if s in (".zip", ".jar", ".apk"):
         with zipfile.ZipFile(fh) as z:
             names = z.namelist()
     elif s == ".7z":
-        import py7zr  # optional
+        import py7zr
         with py7zr.SevenZipFile(fh) as z:
             names = z.getnames()
     elif s == ".rar":
-        import rarfile  # optional; listing needs no unrar binary
+        import rarfile
         with rarfile.RarFile(fh) as z:
             names = z.namelist()
     else:
@@ -496,13 +463,10 @@ def names_text(names: list[str]) -> str:
     return "\n".join(names)
 
 
-PICTURE_SIDE = 2000   # pixels on the long side of a picture ffmpeg converts: the models look at far fewer
+PICTURE_SIDE = 2000
 
 
 def to_png(raw: bytes, ffmpeg: str | None = None, flatten: bool = True, budget: int | None = None) -> bytes:
-    """The first frame of any image or video ffmpeg reads, as PNG at most PICTURE_SIDE pixels on its long side
-    (or, with `budget`, sized to that many of the model's image tokens, as `media.frame_size` does: a query
-    picture), transparency flattened onto white."""
     from .media import SIDE
 
     ffmpeg = ffmpeg or shutil.which("ffmpeg")
@@ -513,10 +477,8 @@ def to_png(raw: bytes, ffmpeg: str | None = None, flatten: bool = True, budget: 
         fit = f"scale=w='{size('w')}':h='{size('h')}'"
     else:
         fit = f"scale=w='min({PICTURE_SIDE},iw)':h='min({PICTURE_SIDE},ih)':force_original_aspect_ratio=decrease"
-    # No explicit [0:v] in the plain case: a HEIC tile grid then comes out whole instead of as its first tile.
     graph = (f"color=white,format=rgb24[bg];[bg][0:v]scale2ref[bg2][fg];[bg2][fg]overlay=shortest=1,{fit},format=rgb24"
              if flatten else f"{fit},format=rgb24")
-    # From a file: HEIC and TIFF can't be read from a pipe ("Not yet implemented in FFmpeg"), they need to seek.
     with tempfile.TemporaryDirectory(prefix="rummage-") as folder:
         source = Path(folder) / "picture"
         source.write_bytes(raw)
@@ -530,8 +492,6 @@ def to_png(raw: bytes, ffmpeg: str | None = None, flatten: bool = True, budget: 
 
 
 def query_picture(raw: bytes, ffmpeg: str | None = None) -> bytes:
-    """A picture as a query: PNG sized to the model's smallest image budget, which embeds in a fraction of the time
-    a full-size picture takes and keeps the vector close to the full-size one's."""
     from .media import FRAME_BUDGET
 
     return to_png(raw, ffmpeg, budget=FRAME_BUDGET)

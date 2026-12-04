@@ -1,5 +1,3 @@
-"""The OCR client against a stand-in server: no engines needed."""
-
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -45,12 +43,12 @@ def test_sends_the_prepared_picture_and_caches_the_answer(tmp_path, picture):
     try:
         reader = O.Reader(tmp_path)
         assert reader.text("k", picture) == "hello"
-        assert reader.text("k", b"not read again") == "hello"   # the second one came from the cache
+        assert reader.text("k", b"not read again") == "hello"
     finally:
         O.configure(2, None)
         server.shutdown()
     assert [path for path, _ in seen] == ["/read"]
-    assert seen[0][1][:2] == b"\xff\xd8"   # a JPEG
+    assert seen[0][1][:2] == b"\xff\xd8"
 
 
 def test_other_reader_version_is_refused(tmp_path, picture):

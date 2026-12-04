@@ -1,7 +1,3 @@
-"""What folder sources share: walking a directory read-only, skipping excluded names, and planning by mtime and
-size first, then by content hash. What the walk leaves out (excluded names, files it can't read) is counted in the
-source's state, so `rummage status` can show it; files over `max_bytes` are indexed by name with a `partial` note."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -18,14 +14,10 @@ from . import Plan, Source
 
 DEFAULT_EXCLUDE = [".*", "node_modules", "__pycache__", "$RECYCLE.BIN", "System Volume Information"]
 
-# Keys, certificates, password stores and credential files (DigUp's list): never read, wherever they are, unless a
-# source sets `read_secret_files = true`. Matched against the name in lower case. `.key` isn't here: Keynote uses it
-# too, and a key file in it is a text file holding a private key block, which isn't read either (PRIVATE_KEY).
 SECRET_EXTENSIONS = (".pem", ".p12", ".pfx", ".keystore", ".jks", ".ppk", ".kdbx", ".gpg", ".asc", ".crt",
                      ".cer", ".der", ".p8", ".mobileprovision")
 SECRET_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".env", ".netrc", ".npmrc", ".pypirc", "htpasswd",
                    ".htpasswd")
-# "secrets.yaml", "credentials.json": a store of secrets only as a config file; "secrets.py" or "secret-santa.md" is not.
 SECRET_STORES = ("secret", "credential")
 CONFIG_SUFFIXES = ("", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg", ".xml", ".properties", ".env")
 SECRET_FOLDERS = (".ssh", ".gnupg", ".password-store", ".aws")
@@ -40,7 +32,6 @@ def is_secret(name: str, folder: bool = False) -> bool:
     return lower.startswith(SECRET_STORES) and os.path.splitext(lower)[1] in CONFIG_SUFFIXES
 
 
-# A private key itself: the PEM header followed by its base64 body (code that only names the header doesn't count).
 PRIVATE_KEY = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{40,}")
 
 
@@ -50,8 +41,6 @@ _ISO_MONTH = re.compile(r"(?<!\d)(\d{4})-(\d{2})(?![\d-])")
 
 
 def path_dates(rel: str) -> dict:
-    """The time a file's path names, if any (`2026-10-15`, `2026-W44`, `2026-10`), as `when` and `when_end` in
-    epoch seconds: notes of a dated series are about that time whenever they were last edited."""
     try:
         if m := _ISO_DAY.search(rel):
             start = dt.datetime(int(m[1]), int(m[2]), int(m[3]))
@@ -71,10 +60,10 @@ def path_dates(rel: str) -> dict:
 
 class FolderSource(Source):
     kind = "file"
-    default_extensions: tuple[str, ...] | None = None   # None: every file
-    default_max_bytes = 0                                # files above this keep only their name; 0: no limit
-    hash_bytes = 64 << 20                                # bigger files are fingerprinted by size and mtime
-    structured = False                                   # read JSON/JSONL/CSV/TSV files of records as one item per record
+    default_extensions: tuple[str, ...] | None = None
+    default_max_bytes = 0
+    hash_bytes = 64 << 20
+    structured = False
 
     def __init__(self, name: str, spec: dict, data_dir: Path | None = None):
         self.name = name
@@ -85,7 +74,7 @@ class FolderSource(Source):
         self.max_bytes = int(spec.get("max_bytes", self.default_max_bytes))
         self.limits = Limits.of(spec)
         self.skip_secrets = not spec.get("read_secret_files", False)
-        self.git = bool(spec.get("git"))   # list the files git tracks or would track (what .gitignore leaves)
+        self.git = bool(spec.get("git"))
 
     def watch_roots(self) -> list[Path]:
         return [self.root]
@@ -95,8 +84,6 @@ class FolderSource(Source):
             fnmatch.fnmatch(rel, pat) for pat in self.exclude)
 
     def files(self, excluded: list[str] | None = None, secret: list[str] | None = None):
-        """Paths of the files to index, relative to the root. Excluded files and folders go into `excluded`, key
-        and password files into `secret`."""
         excluded = [] if excluded is None else excluded
         secret = [] if secret is None else secret
         if self.git:
@@ -125,7 +112,6 @@ class FolderSource(Source):
                     yield rel
 
     def _keep(self, rel: str, excluded: list[str], secret: list[str]) -> bool:
-        """Whether file `rel` is indexed; one left out goes into `excluded` or `secret`."""
         parts = rel.split("/")
         if self.extensions is not None and not parts[-1].lower().endswith(self.extensions):
             return False
@@ -138,8 +124,6 @@ class FolderSource(Source):
         return True
 
     def _git_files(self) -> list[str] | None:
-        """Tracked and untracked-but-not-ignored files, or None when git can't list them (then the folder is
-        walked)."""
         import subprocess
 
         try:
@@ -153,8 +137,6 @@ class FolderSource(Source):
                       if p and (self.root / p).is_file())
 
     def _records(self, rel: str, st, known: dict, upserts: list, records_now: dict, live: set) -> bool:
-        """Plan file `rel` as one item per record when it is a record-shaped structured file; False when it is an
-        ordinary file. Records already indexed unchanged are left alone."""
         if not R.is_candidate(rel) or (self.max_bytes and st.st_size > self.max_bytes) or \
                 self.limits.too_big("text", st.st_size):
             return False
@@ -178,7 +160,6 @@ class FolderSource(Source):
         return True
 
     def not_indexed(self, rel: str) -> str:
-        """Why file `rel` under the root has no item."""
         if self._skip(rel):
             return f"excluded by sources.{self.name}.exclude ({', '.join(self.exclude)})"
         if self.skip_secrets and any(is_secret(part, folder=n < rel.count("/"))
@@ -201,8 +182,6 @@ class FolderSource(Source):
         raise NotImplementedError
 
     def original(self, key: str) -> dict:
-        """The whole text of file `key` as it is now, without the limits indexing applies: `{"text", "original"}`
-        (the file's path)."""
         from .. import extract as X
 
         path = self.root / key
@@ -216,7 +195,6 @@ class FolderSource(Source):
         return {"text": text, "original": str(path)}
 
     def plan(self, known: dict[str, str | None], state: dict) -> Plan:
-        # A state saved before record files were read has no "records": plan every file again once.
         stats = state.get("stats", {}) if "records" in state or not self.structured else {}
         record_keys: dict[str, list[str]] = state.get("records", {})
         records_now: dict[str, list[str]] = {}
@@ -272,7 +250,6 @@ EXAMPLES = 5
 
 
 def _left_out(paths: list[str], setting: str | None = None, patterns: list[str] | None = None) -> dict:
-    """A count of paths a folder walk left out, a few of them as examples, and the setting that decides it."""
     out: dict = {"count": len(paths), "examples": paths[:EXAMPLES]}
     if setting:
         out["setting"] = setting

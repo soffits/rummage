@@ -1,19 +1,3 @@
-"""`rummage watch`: keep the index current as sources change.
-
-Each source names the folders whose changes matter (`watch_roots`: a folder source's root, an agent's session
-folder, a database's folder); those are watched for file events (with the `watch` extra, else checked every few
-seconds), and other sources are re-planned on an interval. A batch of changes is read into keyword search at once
-(`rummage index --no-embed`, which waits for a run already reading and is retried if it still can't get in), so it
-is searchable by its words within seconds; vectors are made by one background `rummage index --embed-only` that
-runs while any are missing. Every `--poll-minutes` all sources are re-planned, the watched ones too, in case an
-event was missed.
-
-One watch runs per data folder (the `watch` lock). A watch `project ensure` started on demand (`--on-demand`) gives
-way to any other: a watch started by a service or supervisor waits for the lock and asks an on-demand holder to stop,
-since a supervisor only keeps the process it started, and one that exits because the lock is taken leaves the work
-to a process nothing restarts.
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +34,6 @@ def _say(text: str) -> None:
 
 
 class Runner:
-    """Reads batches into keyword search and keeps one vector maker going while vectors are missing."""
 
     def __init__(self, cfg: C.Config):
         self.cfg = cfg
@@ -98,7 +81,6 @@ class Runner:
             self.embedding.terminate()
 
     def tick(self) -> None:
-        """Between events: retry a batch that found the index busy, restart the vector maker if more arrived."""
         if self.retry and time.monotonic() >= self.retry_at:
             self.read(set())
         if self.embedding is not None and self.embedding.poll() is not None:
@@ -106,7 +88,6 @@ class Runner:
 
 
 def _snapshot(roots: dict[Path, str]) -> dict[Path, tuple]:
-    """A cheap fingerprint per watched folder: the newest mtime and the number of entries under it."""
     out = {}
     for root in roots:
         newest, count = 0.0, 0
@@ -130,7 +111,6 @@ def _config_stamp(cfg: C.Config) -> float | None:
 
 
 def holder(data_dir: Path) -> dict:
-    """What the watch holding the lock wrote about itself: its `pid` and whether it runs `on_demand`."""
     try:
         found = json.loads((data_dir / HOLDER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -140,8 +120,6 @@ def holder(data_dir: Path) -> dict:
 
 @contextmanager
 def hold(data_dir: Path, on_demand: bool):
-    """Holds the watch lock for the life of the block. On demand, raises Busy when another watch has it; otherwise
-    waits for it, asking a holder that runs on demand to stop (SIGTERM; TerminateProcess on Windows)."""
     with ExitStack() as stack:
         asked, told = None, False
         while True:
@@ -174,8 +152,6 @@ def hold(data_dir: Path, on_demand: bool):
 
 def run(cfg: C.Config, names: list[str] | None, poll_minutes: float, settle_seconds: float, before=None,
         on_demand: bool = False) -> int:
-    """Watches `names`, or every enabled source when None; then a change to the config (a source added or switched)
-    restarts the watch with the new set. `before` runs first, once this is the only watch of the data folder."""
     with hold(cfg.data_dir, on_demand):
         if before is not None:
             before()
@@ -213,7 +189,7 @@ def _follow(cfg: C.Config, names: list[str], roots: dict[Path, str], follow_conf
             runner.stop()
             os.execv(sys.executable, [sys.executable, "-m", "rummage", *sys.argv[1:]])
         due = time.monotonic() >= next_poll
-        if due:  # every source, watched ones too, in case an event was missed
+        if due:
             next_poll = time.monotonic() + poll_minutes * 60
         runner.read(touched | (set(names) if due else set()))
         runner.tick()
@@ -230,8 +206,6 @@ def _follow(cfg: C.Config, names: list[str], roots: dict[Path, str], follow_conf
     except ImportError:
         watch = None
     if watch and roots:
-        # A batch goes once its folders have been quiet for `settle_seconds`, or at the latest after four times
-        # that while they keep changing (a chat log written to all the time).
         for changes in watch(*roots, step=int(settle_seconds * 1000), debounce=int(settle_seconds * 4000),
                              yield_on_timeout=True, rust_timeout=5000):
             batch({n for _, changed in changes if (n := owner(changed))})

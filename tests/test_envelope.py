@@ -23,7 +23,7 @@ def test_strong():
 def test_build_statuses_and_actions():
     ok = E.build(_args(), [_hit(1, 5), _hit(2, 1)], 0.1, False)
     assert ok["status"] == "ok" and ok["schema"] == E.SCHEMA and ok["summary"]["strong"] == 1
-    assert ok["next_actions"] == []   # the next query is the caller's choice
+    assert ok["next_actions"] == []
     none = E.build(_args(source=["notes"]), [], 0.1, False)
     assert none["status"] == "no_results" and none["next_actions"] == []
     empty = E.build(_args(), [], 0.1, True)
@@ -39,7 +39,6 @@ def test_fit_keeps_top_identity():
 
 
 class _NoModel:
-    """Embedders stand-in: every passage gets the same vector, so only words can rank."""
 
     def get(self, media):
         return self

@@ -1,16 +1,3 @@
-"""Other keyword sides for rummage's ranking, for the evaluation only: the same vectors and the same ranking, with the
-word matcher swapped for character trigrams inside words, so inflected forms ("running", "runs"; "Häuser", "Haus")
-still share most of their pieces without a stemmer per language.
-
-Variants (`rummage-keywords` in `bench/run.py`), each as the full hybrid ranking and with words alone:
-  words         rummage as shipped (whole words; CJK runs as overlapping character pairs)
-  trigrams      every non-CJK content word of 4+ characters becomes its trigrams; CJK keeps its pairs
-  trigrams-all  CJK runs of 3+ characters become trigrams too
-
-The trigrams live in a side table built from the eval index's own passages (`<home>/keywords-trigram.db`, SQLite
-FTS5's trigram tokenizer over the same normalized text); the eval index and rummage's code are not changed.
-"""
-
 from __future__ import annotations
 
 import sqlite3
@@ -19,7 +6,7 @@ from pathlib import Path
 
 from rummage import text as T
 
-MARK = "\x01"   # a trigram term; never part of a typed word
+MARK = "\x01"
 
 
 def build(index: Path, side: Path) -> None:
@@ -63,7 +50,6 @@ def terms_for(variant: str):
 
 
 class SideStore:
-    """The eval index with trigram terms answered from the side table; everything else goes to the index."""
 
     def __init__(self, store, side: Path):
         self.store = store
@@ -86,7 +72,6 @@ class SideStore:
 
 @contextmanager
 def variant(name: str):
-    """While active, rummage's query terms and FTS patterns follow `name`."""
     terms, pattern = T.terms, T.fts_pattern
     T.terms = terms_for(name)
     T.fts_pattern = lambda term, prefix=False: term if term.startswith(MARK) else pattern(term, prefix)

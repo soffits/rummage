@@ -1,10 +1,3 @@
-// OpenCode plugin for rummage: recall from the user's files on each prompt, plus the rummage skill.
-//
-// The prompt hook runs `rummage recall` once per prompt and keeps the block in the message's metadata, so it is
-// stored with the message and never re-run. The context hook adds that block to its user message in every model
-// request, so the system prompt stays the same and the request prefix stays cacheable. A recall that fails or
-// takes longer than `timeout` adds nothing.
-
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 

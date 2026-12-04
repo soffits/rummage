@@ -1,5 +1,3 @@
-"""Without the model, searches go on by words and say why, in every front end."""
-
 import json
 
 from rummage.cli import main

@@ -84,7 +84,6 @@ EXTRA = {
 
 
 def stratified(data: list[dict], n: int) -> list[dict]:
-    """`n` questions with every question type (abstention counted as its own) in its share of the set; seed 7."""
     if n >= len(data):
         return data
     rng = random.Random(7)
@@ -99,8 +98,6 @@ def stratified(data: list[dict], n: int) -> list[dict]:
 
 
 def load(work: Path, dataset: str) -> list[dict]:
-    """LongMemEval-S as published; LoCoMo's answerable questions (categories 1-4, the usual QA setting) in the same
-    shape, each over its own conversation's sessions."""
     if dataset == "longmemeval-s":
         return json.loads((work / "raw" / "longmemeval_s.json").read_text(encoding="utf-8"))
     out = []
@@ -146,7 +143,7 @@ def main() -> int:
     data = sorted(stratified(data, args.sample), key=lambda q: q["question_id"])
     results = work / "results"
     results.mkdir(parents=True, exist_ok=True)
-    cache_path = results / "qa-calls.jsonl"   # keys carry the reader, so readers share one cache
+    cache_path = results / "qa-calls.jsonl"
     cache, lock = {}, threading.Lock()
     if cache_path.exists():
         for line in cache_path.read_text(encoding="utf-8").splitlines():
@@ -167,7 +164,7 @@ def main() -> int:
     embedder.start()
     local = threading.local()
 
-    def store() -> Store:   # SQLite connections stay in the thread that opened them
+    def store() -> Store:
         if not hasattr(local, "store"):
             local.store = Store(cfg.index_path)
         return local.store
@@ -247,7 +244,7 @@ def main() -> int:
                            "searches": row.get("searches", 0)}
         return {"qid": qid, "type": kind, "recall_injected": len(chosen), **graded}
 
-    with ThreadPoolExecutor(args.workers) as pool:   # each worker's connection closes with the process
+    with ThreadPoolExecutor(args.workers) as pool:
         rows = list(pool.map(answer, data))
 
     def score(rs: list[dict], arm: str) -> dict:
@@ -272,7 +269,7 @@ def main() -> int:
     for r in rows:
         for arm in arms:
             r[arm].pop("prompt", None)
-    name = f"qa{tag}-{'+'.join(arms)}-{len(rows)}"   # runs with other arms or samples keep their own files
+    name = f"qa{tag}-{'+'.join(arms)}-{len(rows)}"
     (results / f"{name}-rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     (results / f"{name}.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary))

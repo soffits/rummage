@@ -1,10 +1,3 @@
-"""Pictures sent in a chat message: they are indexed as part of the turn they came with, read the way a file's picture
-is (`documents.picture`: an image vector, and the text OCR finds in it), and point back to the message.
-
-A chat source gives each turn the pictures its log attaches (`ChatImage`) and a `Reading` of its settings; the turn's
-item then carries one image segment and the OCR passages per picture, at the location `image N`.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -15,17 +8,16 @@ from . import documents as D
 from .limits import Cut, record
 from .store import Item, Segment
 
-# A picture's file suffix by media type: the model's loader and OCR choose how to read the bytes by it.
 SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/bmp": ".bmp"}
 
 
 @dataclass
 class ChatImage:
-    key: str                          # what the picture is, stable across sessions (a content hash): the OCR cache key
-    name: str                         # the file name it was sent with
+    key: str
+    name: str
     media_type: str
     size: int | None
-    read: Callable[[], bytes]         # its bytes, read only when the turn is read into the index
+    read: Callable[[], bytes]
 
     @property
     def suffix(self) -> str:
@@ -33,8 +25,6 @@ class ChatImage:
 
 
 def fingerprint_part(images: list[ChatImage]) -> str:
-    """What the pictures add to a turn's fingerprint: which pictures, and how pictures are read (a newer reader of
-    pictures reads these turns again, and only these)."""
     if not images:
         return ""
     keys = "\0".join(image.key for image in images)
@@ -42,8 +32,6 @@ def fingerprint_part(images: list[ChatImage]) -> str:
 
 
 def image_segments(item: Item, images: list[ChatImage], how: D.Reading) -> list[Segment]:
-    """Each picture's image vector and its OCR passages, labelled `[picture N]` so a reader of the turn's text
-    knows where the words came from."""
     segments: list[Segment] = []
     for n, image in enumerate(images, 1):
         what = f"picture {n} ({image.name})"

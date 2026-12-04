@@ -1,5 +1,3 @@
-# Installs rummage the way a user would, fetches the pinned runtime and model, and runs a real index and search on
-# each system. Weekly, on release tags, and by hand: it downloads ~330 MB per system.
 name: install
 
 on:

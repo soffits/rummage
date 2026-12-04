@@ -1,8 +1,3 @@
-"""Hybrid search: meaning (cosine against every stored vector) plus exact words (FTS5), adapted from DigUp's
-`Searcher` (MIT): meaning scores are put on one scale per query, so only segments that stand out count as meaning
-matches, and word coverage rescues what no vector holds exactly (names, IDs, numbers).
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -18,14 +13,12 @@ from .calibrate import standardize
 from .switch import calibration
 
 WORD_WEIGHT = 2.0
-OPENED_WEIGHT = 0.4    # bonus per time an item was opened after a search with mostly the same words (max 2)
-RECENCY_WEIGHT = 1.0   # bonus of the newest plausible match; older ones get less, halving every RECENCY_HALF_LIFE
+OPENED_WEIGHT = 0.4
+RECENCY_WEIGHT = 1.0
 RECENCY_HALF_LIFE = 3 * 86400.0
 
 
 def recency(times: dict[int, float], half_life: float) -> dict[int, float]:
-    """Each item's freshness among `times`: 1 for the newest, halving per `half_life` it is older. Age counts from
-    the newest of them, not from now, so an old archive still has its newest items."""
     if not times or half_life <= 0:
         return {}
     newest = max(times.values())
@@ -33,26 +26,20 @@ def recency(times: dict[int, float], half_life: float) -> dict[int, float]:
 
 
 def gate_for(base: float, count: int) -> float:
-    """The meaning gate for an index of `count` vectors. A z-score among n values can't exceed sqrt(n - 1), so a
-    fixed gate of 2 would hide everything in an index of a handful of passages; small indexes get a gate the top
-    match can reach."""
     return min(base, 0.75 * math.sqrt(max(count - 1, 1)))
 
 
 @dataclass(frozen=True)
 class Ranking:
-    """How search combines its signals. The defaults are rummage's; the other settings exist to measure what each
-    part is worth (`bench/run.py --engine rummage-ablations`)."""
-    meaning: bool = True        # vectors
-    words: bool = True          # keyword matches and their coverage bonus
-    zscore: bool = True         # cosines on one scale per query and modality (off: raw cosine)
-    gate: bool = True           # only vectors that stand out count (off: every top vector is a candidate)
-    fixed_cosine: float = 0.0   # with zscore off: the raw cosine a vector needs
-    cjk_pairs: bool = True      # CJK query runs matched by character pairs (off: the whole run as one phrase)
-    scripts: bool = True        # the word bonus weighed by how many meaning matches share the query's script (off:
-    #                             words at full weight)
-    recency: float = RECENCY_WEIGHT          # bonus of the newest plausible match (0: none)
-    half_life: float = RECENCY_HALF_LIFE     # seconds over which the recency bonus halves
+    meaning: bool = True
+    words: bool = True
+    zscore: bool = True
+    gate: bool = True
+    fixed_cosine: float = 0.0
+    cjk_pairs: bool = True
+    scripts: bool = True
+    recency: float = RECENCY_WEIGHT
+    half_life: float = RECENCY_HALF_LIFE
 
 
 @dataclass
@@ -72,8 +59,8 @@ class Hit:
     date: str | None
     snippet: str
     info: dict
-    partial: list | None = None     # what the item's indexing left out (`limits.record`)
-    also: list[str] | None = None   # the same chat message as recorded by other sources (their refs)
+    partial: list | None = None
+    also: list[str] | None = None
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -90,22 +77,16 @@ class Searcher:
                  globs: list[str] | None = None, since: float | None = None, until: float | None = None,
                  ranking: Ranking = Ranking(), model: str | None = None, within: Within | None = None,
                  scored: tuple[np.ndarray, np.ndarray] | None = None, aliases: Aliases | None = None):
-        """`sources`: only these sources. `paths`: only items whose ref starts with one of these prefixes. `globs`:
-        only items whose ref matches one of these patterns (`*` crosses folders, as in SQLite's GLOB). `model`: the
-        model the query vector was made with (default: the index's). `within`: the part of the index a scope sees.
-        `scored`: segment ids and the query's cosine with each, computed by the query daemon from the vectors it
-        holds; then the search reads only which item, kind and script each segment has, not the vectors. `aliases`:
-        words that mean the same; a query word also matches its other forms (`expanded` says which did)."""
         self.store = store
         self.scope = Scope(sources, paths, globs, since, until, within)
         self.ranking = ranking
         self.model = model or store.model
         self.calibration = calibration(store, self.model)
         self.scored = scored
-        self.given: np.ndarray | None = None   # the daemon's scores, in the order of seg_ids
+        self.given: np.ndarray | None = None
         self._loaded = False
         self.aliases = aliases or Aliases()
-        self.expanded: dict[str, list[str]] = {}   # query word -> the other forms the last search also matched
+        self.expanded: dict[str, list[str]] = {}
 
     def _load(self) -> None:
         if self.scored is not None:
@@ -128,7 +109,6 @@ class Searcher:
         return len(self.seg_ids)
 
     def meaning(self, query: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Cosine of every vector, and its z (`standardize`)."""
         if not self._loaded:
             self._load()
         if self.given is not None:
@@ -144,8 +124,6 @@ class Searcher:
 
     def search(self, query: str, vector: np.ndarray | None, limit: int = 10, kinds: set[str] | None = None,
                z_gate: float | None = None, segments: str | None = None) -> list[Hit]:
-        """`z_gate`: how far a meaning match must stand out (default: the model's calibrated gate). `segments`:
-        only vectors of this kind of segment (`image`) count as meaning matches."""
         r = self.ranking
         z_gate = self.calibration.gate if z_gate is None else z_gate
         words = T.terms(query, cjk_pairs=r.cjk_pairs) if r.words else []
@@ -175,7 +153,6 @@ class Searcher:
             if forms:
                 self.expanded[word] = list(forms)
             found = self.store.match_words(" OR ".join([pattern, *(T.fts_pattern(f) for f in forms)]), self.scope)
-            # A word that's nowhere as typed matches as the start of longer words ("grok" finds "Grokipedia").
             if not found and len(word) >= 3 and word.isalpha() and " " not in pattern:
                 found = self.store.match_words(T.fts_pattern(word, prefix=True), self.scope)
             for item, seg in found:
@@ -207,7 +184,7 @@ class Searcher:
             key, window = same_message_key(row["info"])
             if key in said and abs((row["mtime"] or 0) - said[key][1]) <= window:
                 kept = said[key][0]
-                kept.also = (kept.also or []) + [row["ref"]]   # one message recorded twice: one hit
+                kept.also = (kept.also or []) + [row["ref"]]
                 continue
             semantic = best.get(item)
             use_meaning = semantic is not None and (semantic[0] >= z_gate or item not in word_seg)
@@ -226,8 +203,6 @@ class Searcher:
 
 
     def _same_script(self, query: str, z: np.ndarray, z_gate: float) -> float:
-        """The share of meaning matches written in the query's script. Exact words can only be found in that
-        script, so the word bonus counts in proportion: across languages, meaning decides."""
         if not self.ranking.scripts:
             return 1.0
         mine = T.script(query)
@@ -236,7 +211,6 @@ class Searcher:
 
 
 def _date(info: dict, mtime: float | None) -> str | None:
-    """When the item is from: a chat message's own time, else the file's modification date."""
     if info.get("time"):
         return str(info["time"])[:10]
     if mtime:

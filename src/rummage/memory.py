@@ -1,17 +1,3 @@
-"""Switching memory off for a while, and keeping things out of it.
-
-A *pause* stops `recall` (no leads), indexing, or both, everywhere, under one folder (`--here`) or for one chat
-session, until `resume` or until its `--for` runs out. A paused index reads nothing in its reach and catches up
-afterwards: items it held back are read on the next run after the pause ends.
-
-A *private* pause, and `rummage exclude` after the fact, record an exclusion *mark* instead: items in its reach
-(a time window, a session, a folder, sources) are never indexed, and those already indexed are dropped. Removing a
-mark lets the next run read them again. Marks only touch the index; the sources themselves are never changed.
-
-Both live in one small JSON file in the data folder, read on every prompt hook, so checking them costs one file
-read and no database work.
-"""
-
 from __future__ import annotations
 
 import json
@@ -30,7 +16,6 @@ _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
 def duration(text: str) -> float:
-    """Seconds in `90s`, `30m`, `2h`, `1d`, `1w` or `1h30m`."""
     parts = re.findall(r"(\d+(?:\.\d+)?)\s*([smhdw])", text.strip().lower())
     if not parts or re.sub(r"[\d.\s smhdw]", "", text.strip().lower()):
         raise ValueError(f"not a duration: {text!r} (like 30m, 2h, 1d)")
@@ -63,7 +48,6 @@ def _new_id() -> str:
 
 
 def _covers(entry: dict, cwd: str | None, session: str | None) -> bool:
-    """Whether a pause applies to a query from `cwd` in `session`."""
     if entry.get("session"):
         return session == entry["session"]
     if entry.get("here"):
@@ -80,7 +64,6 @@ def live(entry: dict, now: float | None = None) -> bool:
 
 def active(state: dict, what: str, cwd: str | None = None, session: str | None = None,
            now: float | None = None) -> dict | None:
-    """The pause that stops `what` (`recall` or `index`) for a query from `cwd` in `session`, if any."""
     for entry in state["pauses"]:
         if entry["what"] in (what, "all") and live(entry, now) and _covers(entry, cwd, session):
             return entry
@@ -106,7 +89,6 @@ def pause_line(entry: dict) -> str:
 
 def pause(data_dir: Path, what: str, seconds: float | None, here: str | None, session: str | None,
           private: bool) -> dict:
-    """Adds a pause; a private one also opens an exclusion mark over its time and reach."""
     state = load(data_dir)
     now = time.time()
     entry = {"id": _new_id(), "what": what, "since": now, "until": now + seconds if seconds else None}
@@ -124,7 +106,6 @@ def pause(data_dir: Path, what: str, seconds: float | None, here: str | None, se
 
 
 def resume(data_dir: Path, what: str, here: str | None, session: str | None) -> list[dict]:
-    """Ends the pauses of `what` with this reach (all of them for `all`); an open private mark closes now."""
     state = load(data_dir)
     now = time.time()
     folder = folder_key(here) if here else None
@@ -165,7 +146,6 @@ def remove_mark(data_dir: Path, mark_id: str) -> dict | None:
 
 
 def reach(cfg: C.Config, entry: dict, until: float | None = None) -> Scope:
-    """The items a mark or a pause reaches, as a query scope: its time window, session, folder and sources."""
     within = None
     if entry.get("here"):
         from .scopes import within as scope_within
@@ -178,8 +158,6 @@ def reach(cfg: C.Config, entry: dict, until: float | None = None) -> Scope:
 
 
 def holds(cfg: C.Config, state: dict, now: float | None = None) -> tuple[list[Scope], list[Scope], bool]:
-    """What an index run must leave out now: exclusion marks (never kept), the reach of index pauses that
-    hold things back for later, and whether one of those pauses holds back everything."""
     now = now or time.time()
     marks = [reach(cfg, m) for m in state["marks"]]
     held, everything = [], False

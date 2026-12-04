@@ -1,8 +1,3 @@
-"""Structured data files read as records: a JSON file that is (or holds, under one key) an array of objects, a JSON
-Lines file, or a CSV/TSV file with a header row. Each record becomes one item, so one order or one row is found and
-quoted by itself instead of as a slice of a big file. Any other JSON, and any file with fewer than two records, is
-not record-shaped and stays an ordinary text file."""
-
 from __future__ import annotations
 
 import csv
@@ -23,7 +18,7 @@ SEPARATOR = "#"
 
 @dataclass
 class Record:
-    key: str                  # the file's key plus a hash of the record's text, stable when other records move
+    key: str
     title: str
     text: str
     when: float | None = None
@@ -35,12 +30,10 @@ def is_candidate(name: str) -> bool:
 
 
 def file_key(key: str) -> str:
-    """The file path inside an item key that may carry a record suffix."""
     return key.rsplit(SEPARATOR, 1)[0] if SEPARATOR in key else key
 
 
 def parse(name: str, data: bytes) -> list[Record] | None:
-    """The records of a structured file, or None when it isn't record-shaped."""
     rows = _rows(X.suffix(name), X.decode(data))
     if rows is None or len(rows) < MIN_RECORDS:
         return None
@@ -93,7 +86,6 @@ def _rows(suffix: str, text: str) -> list[dict] | None:
 
 
 def _flatten(value, label: str = ""):
-    """(label, text) for each string, number and flag inside a record, nested keys joined by dots."""
     if isinstance(value, dict):
         for key, inner in value.items():
             yield from _flatten(inner, f"{label}.{key}" if label else str(key))
@@ -120,13 +112,10 @@ def _title(row: dict, lines: list[tuple[str, str]], name: str) -> str:
 
 
 def _is_text(value: str) -> bool:
-    """Words rather than a number, an id made of digits or a date."""
     return not value.replace(".", "", 1).replace("-", "").isdigit() and _parse_time(value) is None
 
 
 def _when(row: dict) -> tuple[float | None, float | None]:
-    """The time of a record from its own date-like field (`purchaseDate`, `created_at`, `time`...), a whole day
-    when the field has no time of day."""
     for key, value in row.items():
         lower = str(key).lower()
         if isinstance(value, str) and ("date" in lower or "time" in lower or lower.endswith(("_at", "at"))):

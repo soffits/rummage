@@ -1,5 +1,3 @@
-"""The commands that decide what memory holds and sees: `project ensure`, `pause`, `resume` and `exclude`."""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -17,7 +15,6 @@ from .store import Store
 
 def cmd_project(cfg: C.Config, args) -> int:
     out = ensure(cfg, args.cwd or os.getcwd(), args.harness, start=not args.no_start)
-    # Other programs' histories on this machine stay off until the person switches them on; say how.
     offered = {name: f"rummage sources enable {name}" for name in found(cfg.sources)}
     if args.json:
         print(json.dumps({"schema": "rummage.project.v1", **out, "found": offered}, ensure_ascii=False))
@@ -104,7 +101,6 @@ def cmd_resume(cfg: C.Config, args) -> int:
 
 
 def when(text: str | None) -> float | None:
-    """Epoch seconds of `YYYY-MM-DD[THH:MM]` (local time), or of a duration ago (`2h`)."""
     if not text:
         return None
     try:
@@ -147,7 +143,7 @@ def cmd_exclude(cfg: C.Config, args) -> int:
         if cfg.index_path.exists():
             store = Store(cfg.index_path)
             try:
-                for name in names:   # read from the start next time; items already kept are skipped by fingerprint
+                for name in names:
                     store.set_state(name, {})
                 store.commit()
             finally:
@@ -177,4 +173,3 @@ def cmd_exclude(cfg: C.Config, args) -> int:
     else:
         print("excluded: " + _describe_mark(mark) + "; `rummage exclude --remove " + mark["id"] + "` undoes it")
     return 0
-

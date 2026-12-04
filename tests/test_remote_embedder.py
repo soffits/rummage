@@ -1,6 +1,3 @@
-"""An accelerator (a llama-server running the same model elsewhere) is used for indexing only while it answers and
-agrees with the model's reference vectors."""
-
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -141,7 +138,7 @@ def test_pictures_wait_for_a_later_run_when_the_remote_is_gone(tmp_path):
     counts = index_all(store, FilesSource("docs", {"root": str(root), "ocr": False}, tmp_path / "data"), embedders,
                        lambda *a: None, print)
     assert counts["failed"] == 0 and embedders.unreachable
-    assert store.media_waiting_total("docs") == 1   # the next run embeds the picture
+    assert store.media_waiting_total("docs") == 1
     store.close()
 
 
@@ -187,5 +184,5 @@ def test_a_local_embedder_that_died_is_started_again(monkeypatch):
     embedders = I.Embedders(None, PROFILE, 2, 10, None)
     first = embedders.get(False)
     assert embedders.get(False) is first
-    first.process = type("P", (), {"poll": lambda self: -9})()   # killed, out of memory on a huge picture say
+    first.process = type("P", (), {"poll": lambda self: -9})()
     assert embedders.get(False) is not first and len(started) == 2

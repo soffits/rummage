@@ -1,9 +1,3 @@
-"""Hermes Agent plugin for rummage: recall from the user's files before each turn.
-
-Hermes appends what `pre_llm_call` returns to the turn's user message, so the system prompt stays the same. A recall
-that fails, or takes longer than RUMMAGE_RECALL_TIMEOUT seconds (default 5), adds nothing.
-"""
-
 import json
 import os
 import subprocess

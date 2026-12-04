@@ -1,28 +1,3 @@
-"""Mail, read-only: a local Maildir or mbox, an IMAP account, or a JMAP account. One item per message: subject,
-sender, recipients, date, the body (plain text, else the HTML's text) and the text of attached documents.
-
-    [sources.mail]
-    type = "mail"
-    maildir = "~/Mail/personal"          # or: mbox = "~/mail/archive.mbox"
-    # IMAP instead:
-    # imap_host = "imap.example.com"
-    # imap_user = "me@example.com"
-    # JMAP instead:
-    # jmap_session = "https://mail.example.com/jmap/session"
-    # jmap_user = "me@example.com"
-    # password_env = "MAIL_PASSWORD"     # or password_file = "...", or password_command = ["pass", "mail"]
-    # oauth_token_command = ["ortie", "token", "show", "-a", "work"]   # IMAP with an OAuth access token (XOAUTH2)
-    # folders = "all"                    # IMAP: every folder but spam, trash and drafts (default); or a list
-    # since = "2y"                       # only mail from then on: a date (2024-01-01) or a span (90d, 2y)
-
-Nothing is changed on the server: IMAP folders are opened with EXAMINE and messages fetched with BODY.PEEK, so
-nothing is marked read; JMAP is only queried and downloaded from. With `folders = "all"`, an IMAP account with an
-"All Mail" folder (special-use \\All) is read from that folder alone, since it holds everything else; otherwise
-every folder is read except those marked \\Junk, \\Trash or \\Drafts (or named like them). JMAP reads every
-mailbox except those with the junk, trash and drafts roles. An IMAP folder's cursor is its UIDVALIDITY and
-highest UID; a changed UIDVALIDITY reads it again. Messages that vanished are dropped.
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -46,9 +21,7 @@ from rummage.limits import Cut, Limits, record
 from rummage.sources import Plan, Source
 from rummage.store import Item, Segment
 
-# Folder names to leave out on servers that don't mark special-use folders.
 SKIP_FOLDER_NAMES = ("*spam*", "*junk*", "*trash*", "*deleted*", "*drafts*", "*bin")
-# How a message is read, kept on each item (`info.reader`): a message read by another version is fetched and read again.
 READER = 1
 _LIST_LINE = re.compile(r'^\((?P<flags>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?P<name>.+)$')
 
@@ -65,8 +38,6 @@ def _addresses(message: EmailMessage, field: str) -> str:
 
 
 def body_and_attachments(message: EmailMessage, limits: Limits) -> tuple[str, list[tuple[str, str]], list[Cut]]:
-    """The message's text, `(file name, text)` for each attached document rummage can read, and what the limits
-    left out (attachments too big to read, text past `max_chars`)."""
     part = message.get_body(preferencelist=("plain", "html"))
     body = ""
     if part is not None:
@@ -101,12 +72,12 @@ def message_item(source: str, key: str, ref: str, raw: bytes, folder: str = "") 
     if folder:
         info["folder"] = folder
     item = Item(source, key, "mail", subject, ref, when, hashlib.sha256(raw).hexdigest(), info)
-    item._message = message  # type: ignore[attr-defined]
+    item._message = message  # type: ignore
     return item
 
 
 def message_segments(item: Item, limits: Limits) -> list[Segment]:
-    message = item._message  # type: ignore[attr-defined]
+    message = item._message  # type: ignore
     body, attached, cuts = body_and_attachments(message, limits)
     head = f"From: {item.info['from']}\nTo: {item.info['to']}\nSubject: {item.title}\n\n"
     text, clipped = limits.clip(head + body, "message text")
@@ -149,7 +120,6 @@ class MailSource(Source):
         return []
 
     def since_date(self) -> dt.date | None:
-        """`since` as a day: a date, or a span back from today (`90d`, `2y`)."""
         value = str(self.since or "").strip()
         if not value:
             return None
@@ -175,7 +145,7 @@ class MailSource(Source):
         for key, raw in local:
             current.add(key)
             if known.get(key) is not None:
-                continue  # a stored message doesn't change
+                continue
             item = message_item(self.name, key, f"mail:{key}", raw)
             if self._recent_enough(item):
                 upserts.append(item)
@@ -188,7 +158,6 @@ class MailSource(Source):
             box = mailbox.mbox(os.path.expanduser(self.spec["mbox"]), factory=None, create=False)
         for key in box.keys():
             raw = box.get_bytes(key)
-            # Maildir keys survive flag changes; mbox keys are positions, so name a message by its bytes there.
             yield (str(key) if self.spec.get("maildir") else hashlib.sha1(raw).hexdigest()[:20]), raw
 
     def _run(self, command) -> str:
@@ -232,8 +201,6 @@ class MailSource(Source):
         return imap
 
     def _plan_imap(self, known: dict[str, str | None], state: dict) -> Plan:
-        """Lists what is new first (UIDs only), then fetches messages one at a time as the indexer asks for them,
-        so a large mailbox never sits in memory."""
         imap = self._connect()
         removed, new_state, todo = [], {}, []
         try:
@@ -254,7 +221,6 @@ class MailSource(Source):
                     typ, data = imap.uid("SEARCH", "ALL")
                     present = {f"{prefix}{int(u)}" for u in (data[0] or b"").split()}
                     removed += [k for k in known if k.startswith(f"{folder}/") and k not in present]
-                # new messages, and stored ones to read again (another reader version read them)
                 again = sorted(int(k[len(prefix):]) for k, v in known.items() if v is None and k.startswith(prefix)
                                and k[len(prefix):].isdigit())
                 todo += [(folder, uid, f"{prefix}{uid}") for uid in sorted(set(again) | set(uids))

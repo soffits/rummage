@@ -52,12 +52,12 @@ def test_one_daemon_per_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(D.subprocess, "Popen", lambda argv, **kw: spawned.append(argv) or "process")
     assert D.ensure(tmp_path / "c.toml", tmp_path, 20, tmp_path / "logs" / "daemon.log") == "process"
     assert spawned[0][3:] == ["--config", str(tmp_path / "c.toml"), "daemon", "--idle-minutes", "20"]
-    with lock(tmp_path, "daemon"):   # a daemon is running (or loading)
+    with lock(tmp_path, "daemon"):
         assert D.running(tmp_path)
         assert D.ensure(tmp_path / "c.toml", tmp_path, 20, tmp_path / "daemon.log") is True
         cfg = C.load(tmp_path / "c.toml")
         cfg.data_dir = tmp_path
-        assert D.run(cfg, None) == 0   # a second one leaves at once
+        assert D.run(cfg, None) == 0
     assert len(spawned) == 1
 
 
@@ -77,7 +77,7 @@ def test_search_starts_a_daemon_and_uses_it_instead_of_loading_the_model(tmp_pat
     vector, reason, _ = Q.meaning_vector(cfg, PROFILE.version, "lease")
     assert reason is None and vector.tolist() == [1, 1, 1] and started[0][2] == 20
 
-    vector, reason, _ = Q.meaning_vector(cfg, PROFILE.version, "lease", load=False)   # a prompt hook: start it, don't wait
+    vector, reason, _ = Q.meaning_vector(cfg, PROFILE.version, "lease", load=False)
     assert vector is None and "starting" in reason and len(started) == 2
 
     cfg.daemon_idle_minutes = 0
@@ -86,9 +86,6 @@ def test_search_starts_a_daemon_and_uses_it_instead_of_loading_the_model(tmp_pat
 
 
 def test_queries_embed_on_every_core_not_the_background_thread_count(tmp_path, monkeypatch):
-    # A prompt hook waits on the query's vector within a few seconds; one background thread made a 2,000-character
-    # prompt take ~3.6 s on its own, and every core stalled once other work held most of them. Recall embeds at most
-    # 1,200 bytes, about a second on one thread idle or busy, so the daemon's model and a search loading it get one.
     from rummage import config as C
     from rummage import query as Q
     from rummage import runtime as R
@@ -134,8 +131,6 @@ def test_queries_embed_on_every_core_not_the_background_thread_count(tmp_path, m
 
 
 def test_scores_from_the_daemons_vectors_match_a_search_that_reads_them(tmp_path, monkeypatch):
-    # The daemon keeps the vectors in memory and scores the query; a search given those scores reads only which
-    # item and kind each segment has, and ranks exactly as a search that reads the vectors itself.
     from test_indexer import FakeEmbedders, _note
 
     from conftest import index_all
@@ -151,7 +146,7 @@ def test_scores_from_the_daemons_vectors_match_a_search_that_reads_them(tmp_path
     index_all(store, MarkdownSource("notes", {"root": str(root)}, tmp_path), FakeEmbedders(), lambda *a: None, print)
     model = store.model
     snapshots = D.Snapshots(tmp_path / "index.db")
-    query = store.vectors(Scope(), model).matrix[4].astype(np.float32)   # a passage's own vector: it must match
+    query = store.vectors(Scope(), model).matrix[4].astype(np.float32)
 
     plain = Searcher(store, model=model).search("weekend", query, limit=5)
     given = Searcher(store, model=model, scored=snapshots.scores(model, query)).search("weekend", query, limit=5)
@@ -160,7 +155,6 @@ def test_scores_from_the_daemons_vectors_match_a_search_that_reads_them(tmp_path
     assert Searcher(store, model=model, scored=snapshots.scores(model, query)).vector_count() == \
         len(store.vectors(Scope(), model).ids)
 
-    # A vector committed later shows after the refresh interval, read in the background; until then the old ones.
     before = len(snapshots.get(model)[0])
     store.put(Item("notes", "late.md", "file", "late", "late.md"),
               [Segment("text", "a late note", loc="0", vectors={model: query.astype(np.float16)})])
@@ -202,7 +196,7 @@ def test_a_picture_is_asked_for_by_its_bytes_and_comes_back_with_scores(tmp_path
     server.close()
     assert seen == {"picture": base64.b64encode(b"\x89PNGdata").decode(), "model": "model-v1", "scores": True}
     assert np.allclose(vector, [0.6, 0.8]) and scored[0].tolist() == [3, 5] and scored[1].tolist() == [0.25, 0.5]
-    assert D.query_picture_scores(tmp_path, b"x", "model-v1", 1) is None   # the daemon is gone
+    assert D.query_picture_scores(tmp_path, b"x", "model-v1", 1) is None
 
 
 def test_the_query_model_embeds_pictures_on_a_server_of_its_own_and_keeps_the_vector(tmp_path, monkeypatch):
@@ -231,7 +225,7 @@ def test_the_query_model_embeds_pictures_on_a_server_of_its_own_and_keeps_the_ve
     model = Q.QueryModel(cfg)
     assert model.picture_vector("v1", b"one").tolist() == [1, 1, 1]
     model.picture_vector("v1", b"one")
-    assert calls == [b"one"] and model.embedder is None   # the text embedder was never started
+    assert calls == [b"one"] and model.embedder is None
     model.picture_vector("v1", b"two")
     assert calls == [b"one", b"two"]
     model.close_pictures()

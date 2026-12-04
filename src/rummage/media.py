@@ -1,10 +1,3 @@
-"""Sound and video for the model, decoded by ffmpeg. Adapted from DigUp's portable extractors
-(github.com/ARahim3/DigUp, MIT): the model hears at most 30 s per input, so a recording is read as 30 s windows every
-25 s (no sentence falls between two), silent windows skipped; a video is a frame every few seconds, one kept per shot,
-plus its soundtrack as windows. Each window or frame is cut from the file only when the model reads it, so a long
-recording never sits in memory; the planning pass streams the file once.
-"""
-
 from __future__ import annotations
 
 import json
@@ -19,16 +12,15 @@ from pathlib import Path
 import numpy as np
 
 SAMPLE_RATE = 16_000
-WINDOW = 30.0               # seconds per sound input: the model ignores anything past 30 s
+WINDOW = 30.0
 HOP = 25.0
-MIN_SECONDS = 2.0           # shorter sound isn't worth a vector
-SILENCE_RMS = 0.003         # about -50 dBFS
-FRAME_INTERVAL = 3.0        # seconds between sampled frames
-MAX_FRAMES = 1200           # a longer video samples less often
-SAME_SHOT_BITS = 4          # an 8x8 average hash within this many bits of the last kept frame is the same shot
-FRAME_BUDGET = 70           # vision soft tokens per frame (the model's smallest budget)
+MIN_SECONDS = 2.0
+SILENCE_RMS = 0.003
+FRAME_INTERVAL = 3.0
+MAX_FRAMES = 1200
+SAME_SHOT_BITS = 4
+FRAME_BUDGET = 70
 
-# Everything a window or frame vector depends on besides the file: changing any of it re-embeds.
 SETTINGS = f"sound{WINDOW:g}/{HOP:g}/{SILENCE_RMS:g} frames{FRAME_INTERVAL:g}/{MAX_FRAMES}/{FRAME_BUDGET}"
 
 
@@ -55,7 +47,6 @@ class Probe:
 
 
 def tools(configured: str | None = None) -> tuple[str, str] | None:
-    """(ffmpeg, ffprobe): the configured ffmpeg and the ffprobe beside it, else both from PATH; None when missing."""
     ffmpeg = shutil.which(os.path.expanduser(configured or "ffmpeg"))
     if not ffmpeg:
         return None
@@ -77,20 +68,18 @@ def probe(path: str, ffprobe: str) -> Probe:
     duration = float((out.get("format") or {}).get("duration") or 0)
     streams = out.get("streams") or []
     audio = any(s.get("codec_type") == "audio" for s in streams)
-    # Cover art in a music file is a video stream marked as an attached picture: not a video.
     video = [s for s in streams if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")]
     width, height = (int(video[0].get("width") or 0), int(video[0].get("height") or 0)) if video else (0, 0)
     return Probe(duration if duration > 0 else 0.0, audio, width, height)
 
 
 def sound_windows(path: str, ffmpeg: str) -> tuple[list[Moment], float]:
-    """The windows of a file's sound worth embedding, and its length in seconds, from one streamed decode."""
     window, hop = int(WINDOW * SAMPLE_RATE), int(HOP * SAMPLE_RATE)
     process = subprocess.Popen([ffmpeg, "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1", "-ar",
                                 str(SAMPLE_RATE), "-f", "s16le", "-"], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     buffer = np.zeros(0, np.float32)
-    offset = 0       # sample index of buffer[0] in the file
+    offset = 0
     moments: list[Moment] = []
     odd = b""
 
@@ -111,33 +100,29 @@ def sound_windows(path: str, ffmpeg: str) -> tuple[list[Moment], float]:
             offset += hop
     if process.wait() != 0:
         raise MediaError("ffmpeg could not decode the sound")
-    covered = 0 if offset == 0 else window - hop     # the tail beyond the last window's overlap
+    covered = 0 if offset == 0 else window - hop
     if buffer.size - covered >= MIN_SECONDS * SAMPLE_RATE:
         emit(buffer.size)
     return moments, (offset + buffer.size) / SAMPLE_RATE
 
 
 def wav(samples: bytes) -> bytes:
-    """16 kHz mono 16-bit PCM as a WAV file."""
     return (b"RIFF" + struct.pack("<I", 36 + len(samples)) + b"WAVEfmt "
             + struct.pack("<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16)
             + b"data" + struct.pack("<I", len(samples)) + samples)
 
 
 def sound(path: str, ffmpeg: str, moment: Moment) -> bytes:
-    """One window of a file's sound as WAV bytes."""
     pcm = _run([ffmpeg, "-v", "error", "-nostdin", "-ss", f"{moment.start:.3f}", "-i", path,
                 "-t", f"{moment.end - moment.start:.3f}", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE),
                 "-f", "s16le", "-"], timeout=300)
     return wav(pcm[: len(pcm) // 2 * 2])
 
 
-SIDE = 3 * 16   # each side of an image is a multiple of this many pixels (3x3 patches of 16 px make a token)
+SIDE = 3 * 16
 
 
 def frame_size(width: int, height: int, budget: int = FRAME_BUDGET) -> tuple[int, int] | None:
-    """The size that fills `budget` soft tokens, as the model's image processor scales (Gemma's: 3x3 patches of
-    16 px per token, each side a multiple of 48 px; DigUp's ImageSizing)."""
     if width <= 0 or height <= 0:
         return None
     factor = (budget * SIDE * SIDE / (width * height)) ** 0.5
@@ -159,8 +144,6 @@ def _average_hash(gray: bytes) -> int:
 
 
 def keyframes(path: str, ffmpeg: str, duration: float) -> list[Moment]:
-    """A moment every `FRAME_INTERVAL` seconds (fewer in long videos), keeping one per shot: a frame that looks like
-    the last kept one only extends it. Each sampled frame comes as an 8x8 grey thumbnail with its time (showinfo)."""
     if duration <= 0:
         return []
     step = max(FRAME_INTERVAL, duration / MAX_FRAMES)
@@ -185,11 +168,10 @@ def keyframes(path: str, ffmpeg: str, duration: float) -> list[Moment]:
 
 
 def frame(path: str, ffmpeg: str, at: float, size: tuple[int, int]) -> bytes:
-    """The frame shown at `at` seconds, scaled to `size`, as JPEG bytes."""
     args = ["-frames:v", "1", "-vf", f"scale={size[0]}:{size[1]}", "-f", "image2pipe", "-vcodec", "mjpeg",
             "-q:v", "3", "-"]
     out = _run([ffmpeg, "-v", "error", "-nostdin", "-ss", f"{at:.3f}", "-i", path, *args], timeout=300)
-    if not out:   # a seek past the last keyframe of a stream without an index: read from the start
+    if not out:
         out = _run([ffmpeg, "-v", "error", "-nostdin", "-i", path, "-ss", f"{at:.3f}", *args], timeout=600)
     if not out:
         raise MediaError(f"no frame at {at:.1f} s")

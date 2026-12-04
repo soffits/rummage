@@ -1,8 +1,3 @@
-"""Text out of the binary Office formats from before Office Open XML: Word (.doc), Excel (.xls) and PowerPoint (.ppt)
-files, which are OLE compound files. Word text comes from the document's piece table ([MS-DOC] 2.8.35: the CLX in
-the table stream points at each run of text in the WordDocument stream), PowerPoint text from the text atoms of its
-record tree ([MS-PPT] 2.9), Excel cells through xlrd. Needs the `office` extra (olefile, xlrd)."""
-
 from __future__ import annotations
 
 import io
@@ -16,13 +11,13 @@ SUFFIXES = WORD | EXCEL | POWERPOINT
 
 
 class Locked(Exception):
-    """The file is encrypted: it needs a password to open."""
+    pass
 
 
 def text(suffix: str, data: bytes) -> str:
     if suffix in EXCEL:
         return excel_text(data)
-    import olefile   # optional: rummage[office]
+    import olefile
 
     with olefile.OleFileIO(io.BytesIO(data)) as ole:
         if suffix in WORD:
@@ -30,26 +25,24 @@ def text(suffix: str, data: bytes) -> str:
         return powerpoint_text(ole)
 
 
-# Word: field codes are \x13 instruction \x14 result \x15; only the result is shown text.
 _FIELD = re.compile(r"\x13[^\x13\x14\x15]*(?:\x14([^\x13\x15]*))?\x15")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0e-\x1f]")
-WORD_97 = 0x00C1   # the FIB's nFib from Word 97 on, when the piece table came in
+WORD_97 = 0x00C1
 
 
 def word_text(ole) -> str:
-    """The text of every story (main text, footnotes, headers, comments, text boxes) in document order."""
     doc = ole.openstream("WordDocument").read()
     version, flags = struct.unpack_from("<H", doc, 0x02)[0], struct.unpack_from("<H", doc, 0x0A)[0]
     if version < WORD_97:
         raise ValueError("a Word file older than Word 97")
-    if flags & 0x0100:   # fEncrypted
+    if flags & 0x0100:
         raise Locked
     table_name = "1Table" if flags & 0x0200 else "0Table"
     table = ole.openstream(table_name).read()
     fc_clx, lcb_clx = struct.unpack_from("<II", doc, 0x01A2)
     clx = table[fc_clx:fc_clx + lcb_clx]
     i = 0
-    while i < len(clx) and clx[i] == 0x01:   # Prc: property modifiers, skipped
+    while i < len(clx) and clx[i] == 0x01:
         i += 3 + struct.unpack_from("<H", clx, i + 1)[0]
     if i >= len(clx) or clx[i] != 0x02:
         raise ValueError("no piece table")
@@ -61,7 +54,7 @@ def word_text(ole) -> str:
     for n in range(pieces):
         fc = struct.unpack_from("<I", plc, 4 * (pieces + 1) + 8 * n + 2)[0]
         length = cps[n + 1] - cps[n]
-        if fc & 0x40000000:   # fCompressed: one byte per character, in Windows-1252
+        if fc & 0x40000000:
             start = (fc & ~0x40000000) // 2
             parts.append(doc[start:start + length].decode("cp1252", errors="replace"))
         else:
@@ -81,7 +74,6 @@ USER_EDIT_ATOM, PERSIST_DIRECTORY_ATOM = 0x0FF5, 0x1772
 
 
 def powerpoint_text(ole) -> str:
-    """The text of each slide and note, in stream order, each piece once (a file saved in place keeps old copies)."""
     if ole.exists("EncryptedSummary"):
         raise Locked
     stream = ole.openstream("PowerPoint Document").read()
@@ -90,7 +82,7 @@ def powerpoint_text(ole) -> str:
     i = 0
     while i + 8 <= len(stream):
         ver_inst, kind, length = struct.unpack_from("<HHI", stream, i)
-        if ver_inst & 0x000F == 0x000F:   # a container: its children follow
+        if ver_inst & 0x000F == 0x000F:
             i += 8
             continue
         body = stream[i + 8:i + 8 + length]
@@ -109,9 +101,8 @@ def powerpoint_text(ole) -> str:
 
 
 def excel_text(data: bytes) -> str:
-    """Each sheet's name, then one line per row with its cells separated by tabs."""
     import olefile
-    import xlrd   # optional: rummage[office]
+    import xlrd
 
     with olefile.OleFileIO(io.BytesIO(data)) as ole:
         name = next((n for n in ("Workbook", "Book") if ole.exists(n)), None)
@@ -135,7 +126,6 @@ FILEPASS, EOF = 0x002F, 0x000A
 
 
 def _biff_encrypted(stream: bytes) -> bool:
-    """Whether the workbook globals hold a FILEPASS record (the workbook is encrypted)."""
     i = 0
     while i + 4 <= len(stream):
         kind, length = struct.unpack_from("<HH", stream, i)

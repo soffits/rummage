@@ -1,12 +1,3 @@
-"""Text in pictures and scanned pages, read on this machine with RapidOCR (PaddleOCR's models in ONNX Runtime).
-
-PP-OCRv6 small finds the lines and reads Simplified and Traditional Chinese, Japanese, English and other Latin
-scripts; Korean has its own model in PaddleOCR, so a line the first reader is unsure of is read again with
-PP-OCRv5's Korean model and the surer reading is kept. The models download once into the runtime folder; pictures
-never leave the machine. Results are cached by the caller's key (a file's fingerprint and the place in it), so a
-reload or a second pass over a long scan doesn't read a page twice. Needs the `ocr` extra (rapidocr, onnxruntime).
-"""
-
 from __future__ import annotations
 
 import gc
@@ -22,27 +13,24 @@ from typing import Callable
 
 from . import net
 
-# Part of every cache key: a change of models or settings reads pictures again.
 VERSION = "rapidocr3-ppocrv6s-korean5m-1"
-MAX_SIDE = 2000        # pixels on the long side a picture is read at; more costs time and memory, not text
-MIN_SCORE = 0.5        # a reading less sure than this is left out
-RETRY_BELOW = 0.8      # a line read less surely than this is read again with the Korean model
+MAX_SIDE = 2000
+MIN_SCORE = 0.5
+RETRY_BELOW = 0.8
 PNG = b"\x89PNG\r\n\x1a\n"
-# CPU threads OCR uses: a reading run's share of `[runtime] background_threads`. ONNX Runtime would take every core.
 THREADS = 2
-# An `rummage ocr-serve` that reads the pictures instead of this process (`[ocr] url`), None to read here.
 URL: str | None = None
-SEND_QUALITY = 95      # JPEG quality of the prepared picture sent to the server
+SEND_QUALITY = 95
 RETRIES = 3
-PARALLEL = 6           # pictures sent to the server at once (it reads several at a time)
+PARALLEL = 6
 
 
 class Undecodable(ValueError):
-    """The picture's bytes aren't an image OpenCV reads."""
+    pass
 
 
 class ServerError(RuntimeError):
-    """The OCR server didn't answer or answered with something else than text."""
+    pass
 
 
 def available() -> bool:
@@ -55,7 +43,6 @@ def available() -> bool:
 
 
 class Reader:
-    """One data folder's OCR: the engines, loaded on first use and freed by `release`, and its cache."""
 
     def __init__(self, data_dir: Path):
         self.models = data_dir / "runtime" / "models" / "ocr"
@@ -63,12 +50,9 @@ class Reader:
         self._engines = None
         self._db: sqlite3.Connection | None = None
         self._lock = threading.Lock()
-        self._render_lock = threading.Lock()   # rendering a page (pdfium) isn't safe from two threads
+        self._render_lock = threading.Lock()
 
     def text(self, key: str | None, picture: bytes | Callable[[], bytes]) -> str:
-        """The text in a picture (any format OpenCV decodes: PNG, JPEG, BMP, TIFF, WebP), lines in reading order.
-        `picture` may be a function, called only when `key` isn't cached yet. With an OCR server several pictures
-        may be read at once from different threads; reading here is one at a time."""
         with self._lock:
             if key is not None and (cached := self._cached(key)) is not None:
                 return cached
@@ -85,15 +69,12 @@ class Reader:
         return found
 
     def release(self) -> None:
-        """Frees the engines' memory (a few hundred MB) until the next picture."""
         with self._lock:
             self._engines = None
             if self._db is not None:
                 self._db.close()
                 self._db = None
             gc.collect()
-
-    # reading
 
     def _load(self):
         if self._engines is None:
@@ -149,7 +130,7 @@ class Reader:
         if found.boxes is None:
             return ""
         lines = []
-        for box in found.boxes:   # in reading order
+        for box in found.boxes:
             crop = get_rotate_crop_image(image, np.array(box, dtype=np.float32))
             if not crop.size:
                 continue
@@ -161,8 +142,6 @@ class Reader:
             if score >= MIN_SCORE and line.strip():
                 lines.append(line.strip())
         return "\n".join(lines)
-
-    # cache
 
     def _connect(self) -> sqlite3.Connection:
         if self._db is None:
@@ -182,19 +161,17 @@ class Reader:
 
 
 def _prepare(raw: bytes):
-    """The picture as OpenCV's upright BGR image, transparency flattened over white and the long side cut to
-    MAX_SIDE: what the engines read, and what a remote server is sent."""
     import cv2
     import numpy as np
 
     buffer = np.frombuffer(raw, np.uint8)
-    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)   # turned upright by its EXIF orientation
+    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
     if image is None:
         raise Undecodable("OpenCV couldn't decode the picture")
-    if raw.startswith(PNG) or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):   # may be transparent
+    if raw.startswith(PNG) or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
         full = cv2.imdecode(buffer, cv2.IMREAD_UNCHANGED)
         if full is not None and full.ndim == 3 and full.shape[2] == 4 and full.dtype == np.uint8:
-            alpha = full[:, :, 3:4].astype(np.float32) / 255   # over white, as a viewer shows it
+            alpha = full[:, :, 3:4].astype(np.float32) / 255
             image = (full[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)
     height, width = image.shape[:2]
     if max(height, width) > MAX_SIDE:
@@ -205,7 +182,6 @@ def _prepare(raw: bytes):
 
 
 def _best(result) -> tuple[str, float]:
-    """A one-line reading and how sure the model is of it ('' and 0 when it read nothing)."""
     if not result.txts:
         return "", 0.0
     return result.txts[0], float(result.scores[0])
@@ -215,7 +191,6 @@ _readers: dict[Path, Reader] = {}
 
 
 def reader(data_dir: Path) -> Reader:
-    """The shared OCR reader of a data folder (one set of engines per process)."""
     key = Path(data_dir).resolve()
     if key not in _readers:
         _readers[key] = Reader(key)
@@ -223,10 +198,6 @@ def reader(data_dir: Path) -> Reader:
 
 
 def _no_spinning() -> None:
-    """Makes ONNX Runtime's idle worker threads sleep instead of spinning. Every model (detection, recognition, the
-    Korean recogniser) has its own thread pool, and by default each pool keeps spinning for a while after its run, so
-    a reading run used about a third more CPU than its threads' work. RapidOCR has no setting for it, so its session
-    options are extended where it builds them; if that place moves, OCR runs as before, only spinning."""
     try:
         from rapidocr.inference_engine.onnxruntime import main
     except ImportError:
@@ -246,8 +217,6 @@ def _no_spinning() -> None:
 
 
 def configure(threads: int, url: str | None = None) -> None:
-    """How many CPU threads OCR uses from now on (engines already loaded keep theirs until `release_all`), and the
-    `ocr-serve` that reads the pictures instead (`[ocr] url`)."""
     global THREADS, URL
     THREADS = max(1, int(threads))
     URL = url or None
@@ -259,9 +228,6 @@ def release_all() -> None:
 
 
 def serve(data_dir: Path, port: int, host: str = "127.0.0.1", workers: int = 1) -> None:
-    """Reads the pictures other machines send (`[ocr] url`): POST /read with a JPEG or PNG, answered with the text
-    and the reader's VERSION; GET /health. `workers` pictures are read at once, each with its own engines and the
-    threads set by `configure`; the caller keeps the cache."""
     import queue
 
     free: queue.Queue = queue.Queue()
@@ -292,7 +258,7 @@ def serve(data_dir: Path, port: int, host: str = "127.0.0.1", workers: int = 1) 
             ocr = free.get()
             try:
                 text = ocr._lines(image)
-            except Exception as error:   # the client turns it into a failed item
+            except Exception as error:
                 return self._send(500, {"error": f"{type(error).__name__}: {error}"})
             finally:
                 free.put(ocr)

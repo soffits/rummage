@@ -1,13 +1,3 @@
-"""Gemini CLI sessions: `~/.gemini/tmp/<project>/chats/session-*.jsonl` (`$GEMINI_CLI_HOME`), read-only; older
-`session-*.json` files (one JSON document) too.
-
-The JSONL log is a first metadata line, message records (`{id, timestamp, type, content, ...}`, `type` user or
-gemini) and edit records: `$patch` changes earlier messages, `$rewindTo` drops a message and everything after it,
-`$set` replaces metadata. The file is replayed from the start whenever it changes. A turn is a user message and
-the text of the gemini messages after it (thoughts and tool calls left out). Subagent logs, in folders under
-`chats/`, are not read.
-"""
-
 from __future__ import annotations
 
 import json
@@ -45,7 +35,6 @@ def read_log(path: Path, start: int = 0):
 
 
 def replay(records) -> tuple[dict, list[dict]]:
-    """The conversation's metadata and its messages after every edit record, in order."""
     meta: dict = {}
     messages: dict[str, dict] = {}
     for _, r in records:

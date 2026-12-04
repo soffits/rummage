@@ -1,8 +1,3 @@
-"""A folder of files, read the way `documents.py` reads any file (text of any extension, documents, notebooks, PDFs,
-pictures with the text in them, recordings, archive listings), plus structured data files (JSON, JSONL, CSV, TSV) as
-one item per record. Files are only read.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path

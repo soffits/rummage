@@ -1,10 +1,3 @@
-"""The Telegram sticker library kept by dsh-telegram-bot (`stickers.json`): each sticker's saved meaning as text,
-and its picture as an image vector, so a sticker is found by what it says or by what it shows.
-
-Pictures come from the Bot API (the sticker itself when static, else its thumbnail, else a video sticker's first
-frame) and are kept, flattened onto white as PNG, in `<data>/stickers/`. The store file is only read.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -25,8 +18,6 @@ API = "https://api.telegram.org"
 
 
 def dsh_credential(ref: str, dsh_home: str | None = None) -> str | None:
-    """A value from DSH's credential store (`refs:` in `$DSH_HOME/.credentials.yaml`), read without a YAML library:
-    the file keeps one `NAME: value` per line under `refs:`."""
     home = Path(dsh_home or os.environ.get("DSH_HOME") or Path.home() / ".dsh")
     try:
         lines = (home / ".credentials.yaml").read_text(encoding="utf-8").splitlines()
@@ -95,8 +86,6 @@ class StickerSource(Source):
                 segments.append(Segment("image", "", loc="picture", media=png))
                 item.info["image"] = str(self.cache / f"{_safe(item.key)}.png")
         return segments
-
-    # pictures
 
     def picture(self, sid: str, entry: dict) -> bytes | None:
         target = self.cache / f"{_safe(sid)}.png"

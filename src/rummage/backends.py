@@ -1,10 +1,3 @@
-"""Which llama.cpp build embeds on this machine. `rummage setup` tries the platform's GPU build (Vulkan on Linux and
-Windows, Metal on macOS) and keeps it only when it sees a GPU, embeds a fixed sample clearly faster than the CPU
-build, and makes the model's reference vectors; otherwise the CPU build stays. Each GPU is timed on its own and the
-fastest that agrees is pinned, so a machine with an integrated and a discrete GPU uses the faster one only. As DigUp does
-(github.com/ARahim3/DigUp, MIT): the GPU only when a quick check finds it faster and giving the same results.
-"""
-
 from __future__ import annotations
 
 import ctypes.util
@@ -19,9 +12,7 @@ import numpy as np
 from .models import REFERENCE_COSINE, Profile
 from .runtime import GPU_BUILDS, EmbedError, LocalEmbedder, Runtime, RuntimeMissing, reference_agreement
 
-# The GPU must take at most this share of the CPU's time on the sample to be used.
 FASTER = 0.8
-# Passages of an ordinary length, varied so no cache helps.
 SAMPLE = [f"Note {n}: the meeting about the {topic} moved to room {n * 7 % 50}, and the notes from last week "
           f"say we still owe the {topic} team a reply about the budget, the schedule and who takes the next "
           f"steps. " * 3 for n, topic in enumerate(["garden", "invoice", "move", "lease", "trip", "visa", "school",
@@ -29,8 +20,6 @@ SAMPLE = [f"Note {n}: the meeting about the {topic} moved to room {n * 7 % 50}, 
 
 
 def candidate() -> str | None:
-    """This platform's GPU backend when its system runtime is installed (a Vulkan loader, or Metal on Apple
-    silicon), else None."""
     key = (platform.system(), platform.machine())
     backend = (GPU_BUILDS.get(key) or (None, None))[0]
     if backend == "vulkan":
@@ -42,7 +31,6 @@ def candidate() -> str | None:
 
 
 def devices(runtime: Runtime, backend: str) -> list[str]:
-    """The GPUs a build sees (`llama-server --list-devices`)."""
     binary = runtime.server_binary(backend)
     env = dict(os.environ)
     for var in ("LD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"):
@@ -56,7 +44,6 @@ def devices(runtime: Runtime, backend: str) -> list[str]:
 
 
 def parse_devices(listing: str) -> list[str]:
-    """The device lines under "Available devices:" (`Vulkan0: NVIDIA GeForce ... (16303 MiB, 15000 MiB free)`)."""
     lines = listing.splitlines()
     start = next((n for n, line in enumerate(lines) if line.strip().startswith("Available devices")), None)
     if start is None:
@@ -65,14 +52,13 @@ def parse_devices(listing: str) -> list[str]:
 
 
 def _timed(embedder) -> tuple[float, np.ndarray]:
-    embedder.texts(SAMPLE[:2])   # warm up: the first batch builds kernels and pipelines
+    embedder.texts(SAMPLE[:2])
     started = time.monotonic()
     embedder.texts(SAMPLE)
     return time.monotonic() - started, embedder.texts(embedder.profile.reference_texts())
 
 
 def choose(runtime: Runtime, profile: Profile, threads: int, log=print, open_embedder=LocalEmbedder) -> dict:
-    """Checks this machine's GPU build against the CPU build and records the one to use (`backend.json`)."""
     def keep_cpu(reason: str, **facts) -> dict:
         record = {"backend": "cpu", "reason": reason, **facts}
         runtime.choose_backend(record)

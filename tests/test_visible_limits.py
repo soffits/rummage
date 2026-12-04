@@ -1,6 +1,3 @@
-"""Nothing rummage leaves out is silent: masked credentials, items indexed only in part, files left out of a folder
-walk. Each shows in the output with the setting or command that shows the rest."""
-
 import io
 import json
 import logging
@@ -34,11 +31,9 @@ def _pdf(password: str | None = None) -> bytes:
 
 
 def _folder(tmp_path):
-    """A notes folder with a long note, a zip with many names, a file over the text byte limit, a dotfile, a note
-    holding a token, a PDF that needs a password and a binary file; and a config with small limits."""
     root = tmp_path / "docs"
     root.mkdir()
-    (root / "long.txt").write_text("alpha beta gamma. " * 400, encoding="utf-8")       # 7200 chars
+    (root / "long.txt").write_text("alpha beta gamma. " * 400, encoding="utf-8")
     with zipfile.ZipFile(root / "bundle.zip", "w") as z:
         for n in range(5):
             z.writestr(f"file{n}.txt", "x")
@@ -84,18 +79,15 @@ def test_partial_items_are_recorded_shown_and_counted(tmp_path, capsys):
     assert got["partial"][0]["kept"] == 0 and got["partial"][0]["setting"] == "sources.docs.limits.text"
     assert got["next_actions"][0]["command"][-1] == "--original"
 
-    # Text output says it too, with the command that reads the whole file.
     code, out = _run(capsys, "--config", str(cfg), "get", "docs:long.txt")
     assert "note: Indexed only in part (text: first 1000 of 7200 chars indexed; raise sources.docs.max_chars)" in out
     assert "--original" in out
 
-    # The original, read now and whole; also by the file's path on disk.
     code, out = _run(capsys, "--config", str(cfg), "get", str(root / "long.txt"), "--original", "--json")
     got = json.loads(out)
     assert code == 0 and len(got["text"]) == 7200 and "partial" not in got
     assert got["original"] == str(root / "long.txt")
 
-    # A file under the root that the walk left out says why.
     code = main(["--config", str(cfg), "get", str(root / ".secret-notes.md")])
     assert code == 1
     assert "excluded by sources.docs.exclude" in capsys.readouterr().err
@@ -104,7 +96,6 @@ def test_partial_items_are_recorded_shown_and_counted(tmp_path, capsys):
     status = json.loads(out)
     entry = status["sources"]["docs"]
     assert entry["partial_items"] == 4
-    # Found by name only, each with its reason and file types: the counts come from what the index holds.
     assert entry["name_only"]["count"] == 3
     reasons = entry["name_only"]["reasons"]
     assert {why: r["types"] for why, r in reasons.items()} == {
@@ -133,7 +124,6 @@ def test_masked_credentials_are_counted_with_the_command_that_shows_them(tmp_pat
     shown = json.loads(_run(capsys, *action["command"][1:])[1])
     assert TOKEN in json.dumps(shown) and shown["summary"]["masked_secrets"] == 0
 
-    # Trimmed to a token budget, the action that shows the rest stays.
     trimmed = json.loads(_run(capsys, *argv, "--budget-tokens", "60")[1])
     assert [a["intent"] for a in trimmed["next_actions"]] == ["show_secrets"]
 

@@ -18,8 +18,6 @@ def test_dated_note_names_count_as_their_time():
 
 
 def _index(tmp_path):
-    """Three items about the same plan: a weekly note for W45 edited much later, one plain note from September,
-    one from November."""
     cfg = tmp_path / "config.toml"
     cfg.write_text(f"data_dir = '{tmp_path / 'data'}'\n", encoding="utf-8")
     store = Store(tmp_path / "data" / "index.db")

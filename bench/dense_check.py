@@ -35,9 +35,6 @@ DEPTH = 100
 
 
 def embed(embedder, texts: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """Two normalized matrices: rummage's vectors cut to the profile's dimensions (each piece cut, then merged, as
-    `Embedder.texts` does) and the model's whole vectors (float16). A text longer than a micro-batch is embedded in
-    pieces whose vectors are averaged by token count."""
     cut, full = [], []
     for i in range(0, len(texts), BATCH):
         pieces = [(n, piece, weight) for n, text in enumerate(texts[i:i + BATCH])

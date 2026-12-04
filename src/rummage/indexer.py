@@ -1,13 +1,3 @@
-"""One index run, in two speeds. First, for each source: drop what's gone, read what's new or changed and put it
-in keyword search at once, remember where it got to. Then the model makes the vectors that are still missing
-(`embed_pending`), oldest first; until it gets to a passage, search finds that passage by its words.
-
-Items are committed one at a time, so a run that stops halfway keeps what it finished and the next run goes on;
-missing vectors are kept as pending segments, so any later run fills them. A source's state (its cursor) is saved
-only when every item of the plan went in; otherwise the next run plans the same items again and the fingerprints
-skip the ones already done.
-"""
-
 from __future__ import annotations
 
 import os
@@ -32,8 +22,6 @@ class Busy(RuntimeError):
 
 @contextmanager
 def lock(data_dir: Path, name: str = "index", wait: float = 0):
-    """One holder at a time per data directory and lock name (an OS file lock, released if the process dies):
-    `index` for reading sources, `embed` for making vectors. `wait` seconds before giving up."""
     data_dir.mkdir(parents=True, exist_ok=True)
     handle = open(data_dir / f"{name}.lock", "a+")
     give_up = time.monotonic() + wait
@@ -59,7 +47,6 @@ def lock(data_dir: Path, name: str = "index", wait: float = 0):
 
 
 def held(data_dir: Path, name: str) -> bool:
-    """Whether some process holds the `name` lock of this data directory right now."""
     if not (data_dir / f"{name}.lock").exists():
         return False
     try:
@@ -69,12 +56,10 @@ def held(data_dir: Path, name: str) -> bool:
         return True
 
 
-# Set by `rummage watch` on the index runs it starts: they do the watch's work, so they don't leave it to the watch.
 WATCH_RUN = "RUMMAGE_WATCH_RUN"
 
 
 def watched(data_dir: Path) -> str | None:
-    """Why an index run started outside a running watch leaves the work to it, or None when it shouldn't."""
     if os.environ.get(WATCH_RUN) or not held(data_dir, "watch"):
         return None
     return "rummage watch keeps this index current (it reads changes as they come and re-plans every source on its " \
@@ -82,8 +67,6 @@ def watched(data_dir: Path) -> str | None:
 
 
 def spare_threads(base: int, most: int, mine: int, load: float | None, cores: int) -> int:
-    """How many threads to embed with: `base` always, more up to `most` while the machine's other work (the
-    1-minute load minus this run's own threads) leaves cores idle."""
     if most <= base or load is None:
         return base
     others = max(0.0, load - mine)
@@ -98,10 +81,6 @@ def _load() -> float | None:
 
 
 class Embedders:
-    """The embedder of one model profile for a run. A local GGUF starts llama-server on first need, with the image
-    encoders only when a source needs them; with `max_threads` above `threads`, it checks the machine's load every
-    minute and restarts the server with more threads while cores sit idle, or back to `threads` when other work shows
-    up. `accelerator`: an endpoint running the same model, used instead once its reference vectors agree."""
 
     RECHECK_SECONDS = 60
 
@@ -119,7 +98,7 @@ class Embedders:
         self.log_path = log_path
         self.current: Embedder | None = None
         self.checked = 0.0
-        self.unreachable: str | None = None   # why the accelerator stopped answering mid-run: nothing more is sent
+        self.unreachable: str | None = None
 
     @property
     def version(self) -> str:
@@ -130,8 +109,6 @@ class Embedders:
         return spare_threads(self.threads, self.max_threads, mine, _load(), os.cpu_count() or 1)
 
     def _accelerated(self, media: bool) -> Embedder | None:
-        """The accelerator, once it answered and agreed with the reference vectors; None otherwise (checked once
-        per run)."""
         if not self.accelerator_url:
             return None
         if self.accelerator is None:
@@ -155,7 +132,7 @@ class Embedders:
             return accelerated
         process = getattr(self.current, "process", None)
         if process is not None and process.poll() is not None:
-            self.current = None   # its server died (out of memory on a huge picture, say): start a fresh one
+            self.current = None
         if not self.profile.local:
             if self.current is None:
                 self.current = open_embedder(self.runtime, self.profile)
@@ -184,15 +161,10 @@ class Embedders:
             self.current = None
 
 
-# Media inputs (pictures, sound windows, video frames, rendered pages) one item embeds per pass: a long recording or
-# a scanned book gets its first step in, then the rest after everything else, a step at a time, so it never holds up
-# the files behind it. What is left when the run ends waits in the item's `media_waiting` for the next run.
 MEDIA_STEP = 30
 
 
 def _embed_media(embedder: Embedder, segments: list, version: str) -> None:
-    """Gives each segment its media vector. The inputs are made one after another here (rendering a page isn't safe
-    from two threads); an embedder that takes several requests at once (`parallel`) gets them at once."""
     def one(seg):
         return seg.media() if callable(seg.media) else seg.media
 
@@ -208,14 +180,12 @@ def _embed_media(embedder: Embedder, segments: list, version: str) -> None:
             try:
                 seg.vectors[version] = future.result()
             except EmbedUnreachable as error:
-                failure = error   # the others that did arrive are kept
+                failure = error
         if failure:
             raise failure
 
 
 def _read_item(store: Store, source: Source, item: Item, embedders: list[Embedders], counts: dict) -> int:
-    """Reads one item into the index with its reusable vectors and up to `MEDIA_STEP` new media vectors per model;
-    returns how many media inputs still wait."""
     segments = source.load(item)
     reader_of = getattr(source, "reader_of", None)
     if reader_of is not None and (version := reader_of(item.key)) is not None:
@@ -241,7 +211,7 @@ def _read_item(store: Store, source: Source, item: Item, embedders: list[Embedde
                 try:
                     _embed_media(e.get(True), media[:MEDIA_STEP], e.version)
                 except EmbedUnreachable as error:
-                    e.unreachable = str(error)   # what has no vector yet waits for a later run
+                    e.unreachable = str(error)
             counts["seconds_embedding"] += time.monotonic() - t0
             waiting = max(waiting, sum(1 for s in media if e.version not in s.vectors))
     if waiting > 0:
@@ -257,13 +227,6 @@ def index_source(store: Store, source: Source, embedders: list[Embedders], log, 
                  deadline: float | None = None, reload: bool = False, again: set[str] | frozenset = frozenset(),
                  progress: Run | None = None, excluded: list[Scope] | None = None,
                  held: list[Scope] | None = None) -> dict:
-    """Reads what changed into keyword search; vectors that can be reused go in now, the rest wait as pending
-    segments for `embed_pending` (media are embedded here, with every model in `embedders` that reads their kind,
-    since their bytes aren't kept; `MEDIA_STEP` at a time per item). `log` gets progress, `warn` gets problems.
-    `reload` reads every item again (vectors are reused, so it only costs the reading), to pick up what a newer
-    version stores about items; `again` reads these keys again on top of what changed. `progress` gets how far it got, item by item.
-    Items in `excluded` (exclusion marks) are never kept; items in `held` (paused for now) are skipped and the
-    source's read position isn't saved, so the next run after the pause reads them."""
     counts = {"added": 0, "updated": 0, "removed": 0, "failed": 0, "reused": 0, "seconds_embedding": 0.0,
               "excluded": 0, "held": 0}
     report = progress.source if progress else (lambda *a, **k: None)
@@ -288,7 +251,7 @@ def index_source(store: Store, source: Source, embedders: list[Embedders], log, 
     def read(item: Item) -> int:
         try:
             return _read_item(store, source, item, embedders, counts)
-        except Exception as error:  # one unreadable item must not sink the run
+        except Exception as error:
             store.rollback()
             counts["failed"] += 1
             report(source.name, failed=counts["failed"], last_error=f"{item.key}: {type(error).__name__}: {error}")
@@ -321,20 +284,18 @@ def index_source(store: Store, source: Source, embedders: list[Embedders], log, 
         store.commit()
     if complete:
         _finish_media(store, source, read, log, deadline)
-    ocr.release_all()   # the OCR models hold a few hundred MB; the next source that needs them loads them again
+    ocr.release_all()
     counts["complete"] = complete
     report(source.name, phase="done" if complete else "stopped")
     return counts
 
 
 def _finish_media(store: Store, source: Source, read, log, deadline: float | None) -> None:
-    """Embeds the media still waiting in this source's items, a step per item in turn, until none wait or the
-    deadline passes. Items are read again from the source (their done vectors are reused)."""
     before = None
     while waiting := sorted(store.media_waiting(source.name)):
         left = store.media_waiting_total(source.name)
         if left == before:
-            return   # no progress: the inputs aren't reusable between reads
+            return
         before = left
         log(f"{source.name}: {left} media inputs in {len(waiting)} items still to embed")
         for key in waiting:
@@ -347,9 +308,6 @@ def _finish_media(store: Store, source: Source, read, log, deadline: float | Non
 
 def embed_pending(store: Store, embedders: Embedders, log, sources: list[str] | None = None,
                   deadline: float | None = None, batch: int = 8, after_batch=None) -> dict:
-    """Makes the missing vectors of one model, oldest first, until none are left (new ones that arrive meanwhile
-    included) or the deadline passes. `after_batch(made, waiting)` runs after each committed batch and may return
-    True to stop."""
     version = embedders.version
     done, seconds = 0, 0.0
     left = store.pending_count(version, sources)
@@ -383,21 +341,16 @@ def embed_pending(store: Store, embedders: Embedders, log, sources: list[str] | 
     return {"made": done, "seconds": seconds, "waiting": store.pending_count(version, sources)}
 
 
-COUNT_EVERY = 10   # seconds between recounts of the passages still waiting, for the progress file
+COUNT_EVERY = 10
 
 
 def embed_models(store: Store, active: Embedders | None, building: Embedders | None, configured: dict, log,
                  sources: list[str] | None = None, deadline: float | None = None,
                  readable: list[str] | None = None, progress: Run | None = None) -> dict:
-    """The embedding half of a run: the active model's missing vectors first, then the vectors of the model a switch
-    is building, going back to the active model whenever new passages wait for it. When the new model's vectors are
-    complete, the switch goes on to calibrating, comparing and the swap (`switch.finish`). `readable`: the sources
-    this machine reads, so items to read again elsewhere don't hold the switch up. `progress` gets the active
-    model's passages left per source, the pace, and the switch's."""
     from . import switch
 
     report: dict = {}
-    made_before = [0]   # active-model vectors made by earlier calls of embed_pending in this run
+    made_before = [0]
     counted = [0.0]
 
     def tell(made_now: int = 0, force: bool = False) -> None:
@@ -425,7 +378,7 @@ def embed_models(store: Store, active: Embedders | None, building: Embedders | N
     def building_batch(made, _):
         rec = switch.record(store)
         if not rec or rec["to"] != building.version or rec["phase"] == "swapped":
-            return True   # cancelled or finished elsewhere meanwhile
+            return True
         switch.note_progress(store, store.pending_count(building.version))
         tell()
         return active_waiting()
@@ -471,8 +424,6 @@ def embed_models(store: Store, active: Embedders | None, building: Embedders | N
 
 
 def _remember_reference(store: Store, embedders: Embedders) -> None:
-    """Keeps the reference vectors of a model with no published ones, made by this machine's own runtime, so a
-    later runtime or an accelerator can be checked against them."""
     key = f"reference:{embedders.version}"
     if embedders.current is not None and not embedders.profile.reference and store.meta(key) is None:
         import json

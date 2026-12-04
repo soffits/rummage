@@ -1,9 +1,3 @@
-"""The index: one SQLite file with items, their segments (passages, a sticker's picture, a file's name), each
-segment's model input, its vectors (one per embedding model the index holds) and a keyword index over their text.
-
-Nothing here is the source of truth; the index can be deleted and built again from the sources.
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -76,16 +70,15 @@ CREATE TABLE IF NOT EXISTS runs (
 
 @dataclass
 class Segment:
-    kind: str                 # "name" (keyword only), "text", or a media kind ("image", "audio")
-    text: str = ""            # what keyword search reads and results quote
-    loc: str | None = None    # where in the item: a character offset, a message id...
-    lines: str | None = None  # "first-last" lines of a passage in a text file
-    embed: tuple[str | None, str] | None = None   # what the model reads: (title, text), before the model's prompt
-    media: bytes | Callable[[], bytes] | None = None   # what the model reads for a media segment: PNG/JPEG or WAV
-    #                               bytes, or a function that reads them when needed (never stored)
-    media_id: str | None = None     # what lazily read media depends on (file, place, settings), for its hash
-    vectors: dict[str, np.ndarray] = field(default_factory=dict)   # model version -> vector
-    hashes: dict[str, str] = field(default_factory=dict)            # model version -> what its vector depends on
+    kind: str
+    text: str = ""
+    loc: str | None = None
+    lines: str | None = None
+    embed: tuple[str | None, str] | None = None
+    media: bytes | Callable[[], bytes] | None = None
+    media_id: str | None = None
+    vectors: dict[str, np.ndarray] = field(default_factory=dict)
+    hashes: dict[str, str] = field(default_factory=dict)
 
 
 def input_json(embed: tuple[str | None, str] | None) -> str | None:
@@ -93,12 +86,10 @@ def input_json(embed: tuple[str | None, str] | None) -> str | None:
 
 
 def segment_script(kind: str, text: str | None, embed: tuple[str | None, str] | None) -> str:
-    """A text passage's script (`text.script`); media and keyword-only segments have none."""
     return T.script(text or (embed[1] if embed else "")) if kind == "text" else ""
 
 
 def timestamp(value) -> float | None:
-    """An ISO date or time as a timestamp (a time without zone is local), or None."""
     if not value:
         return None
     try:
@@ -109,22 +100,19 @@ def timestamp(value) -> float | None:
 
 
 def item_time(time_value, mtime: float | None) -> float | None:
-    """When an item is from: a chat message's or mail's own time, else the file's modification time."""
     return timestamp(time_value) or mtime or None
 
 
 @dataclass
 class Vectors:
-    """An index's vectors as search reads them, row by row."""
-    ids: np.ndarray       # segment ids
-    items: np.ndarray     # their items
-    kinds: np.ndarray     # "text", "image"...
-    scripts: np.ndarray   # `text.script` of text passages, "" otherwise
-    matrix: np.ndarray    # float16 rows
+    ids: np.ndarray
+    items: np.ndarray
+    kinds: np.ndarray
+    scripts: np.ndarray
+    matrix: np.ndarray
 
 
 def text_hash(model_text: str) -> str:
-    """What a text vector depends on: the model's input as written with its prompt."""
     return "t:" + hashlib.sha256(model_text.encode("utf-8")).hexdigest()
 
 
@@ -132,7 +120,6 @@ MEDIA = ("image", "audio")
 
 
 def media_hash(seg: "Segment") -> str:
-    """What a media vector depends on: its bytes, or for media read lazily, its `media_id`."""
     prefix = "i:" if seg.kind == "image" else "a:"
     if seg.media_id is not None:
         return prefix + hashlib.sha256(("id\0" + seg.media_id).encode("utf-8")).hexdigest()
@@ -155,9 +142,6 @@ SAME_MESSAGE_SECONDS = 600
 
 
 def same_message_key(info: dict) -> tuple[tuple | None, float]:
-    """What makes two items one message, and how far apart their times may be: a mail's Message-ID (copies in
-    several folders or accounts, any time apart), or a chat message's `said` key (one message recorded by two sources
-    within minutes)."""
     if info.get("message_id"):
         return ("message_id", info["message_id"]), float("inf")
     if info.get("said"):
@@ -166,20 +150,15 @@ def same_message_key(info: dict) -> tuple[tuple | None, float]:
 
 
 def item_id(source: str, key: str) -> str:
-    """A short id that stays the same for an item across runs and machines (shown as `#<id>`)."""
     return hashlib.sha1(f"{source}\0{key}".encode("utf-8")).hexdigest()[:10]
 
 
 def _starts(expr: str, prefix: str, sep: str) -> tuple[str, list]:
-    """`expr` is `prefix` or lies under it (case-sensitive, unlike LIKE)."""
     return f"({expr} = ? OR substr({expr}, 1, ?) = ?)", [prefix, len(prefix) + 1, prefix + sep]
 
 
 @dataclass
 class Within:
-    """The part of the index a scope sees: whole `sources`, `parts` of folder sources (source, folder relative to
-    its root; "" for all of it), and items recorded in one of the `folders` (a chat's project folder, absolute and
-    normalised as `folder_key` makes them). `everything` sees all of it. `hidden` sources are never seen."""
     everything: bool = False
     sources: list[str] = field(default_factory=list)
     parts: list[tuple[str, str]] = field(default_factory=list)
@@ -215,27 +194,22 @@ class Within:
 
 
 def folder_key(path: str | os.PathLike) -> str:
-    """A folder as scopes compare it: absolute, links resolved, in the platform's case and separators."""
     return os.path.normcase(str(Path(os.path.expanduser(str(path))).resolve()))
 
 
 def folder_expr(expr: str) -> str:
-    """SQL that normalises a recorded folder the way `folder_key` does (case and separators on Windows)."""
     return f"lower(replace({expr}, '/', '\\'))" if os.name == "nt" else expr
 
 
 @dataclass
 class Scope:
-    """Which items a search looks at: `sources`, refs starting with one of `paths` (a folder or file), refs
-    matching one of `globs` (`*` crosses folders, as in SQLite's GLOB), and the part `within` a scope sees. Empty
-    means no limit."""
     sources: list[str] | None = None
     paths: list[str] | None = None
     globs: list[str] | None = None
-    since: float | None = None     # item time (a chat message's time, a mail's date, a file's change, or the
-    until: float | None = None     # period a dated note's path names) from `since` and before `until`
+    since: float | None = None
+    until: float | None = None
     within: Within | None = None
-    session: str | None = None     # only this chat session's turns
+    session: str | None = None
 
     def where(self, alias: str = "i") -> tuple[str, list]:
         clauses, args = [], []
@@ -257,7 +231,6 @@ class Scope:
             clauses.append("(" + " OR ".join(f"{alias}.ref GLOB ?" for _ in self.globs) + ")")
             args += list(self.globs)
         if self.since is not None or self.until is not None:
-            # The item's own time, or the period its path names (a weekly note is about its week).
             since = self.since if self.since is not None else float("-inf")
             until = self.until if self.until is not None else float("inf")
             clauses.append(f"(({alias}.mtime >= ? AND {alias}.mtime < ?) OR (json_extract({alias}.info, '$.when') < ? "
@@ -267,8 +240,6 @@ class Scope:
 
 
 def vector_snapshot(path: Path, model: str) -> tuple[np.ndarray, np.ndarray]:
-    """Every vector of `model` with its segment id, in id order, read through a read-only connection: the rows the
-    query daemon keeps in memory."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = db.execute("SELECT segment, vector FROM vectors WHERE model = ? ORDER BY segment", (model,)).fetchall()
@@ -297,7 +268,7 @@ class Store:
         new = not path.exists()
         self.db = sqlite3.connect(path, timeout=30)
         if new and os.name == "posix":
-            os.chmod(path, 0o600)  # the index holds text as written, credentials included
+            os.chmod(path, 0o600)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA synchronous=NORMAL")
@@ -312,20 +283,16 @@ class Store:
             _migrate_single_model(self.db)
         self.db.execute("CREATE INDEX IF NOT EXISTS segments_input ON segments(id) WHERE input IS NOT NULL")
         self.db.execute("CREATE INDEX IF NOT EXISTS items_mtime ON items(mtime)")
-        # What a search reads beside the daemon's scores: item, kind and script by segment, without the text.
         self.db.execute("CREATE INDEX IF NOT EXISTS segments_meta ON segments(item, kind, script)")
-        self.db.execute("DROP INDEX IF EXISTS segments_item")   # segments_meta starts with the item too
+        self.db.execute("DROP INDEX IF EXISTS segments_item")
         self.db.commit()
 
     @property
     def model(self) -> str | None:
-        """The version of the model whose vectors searches use (None before the first run)."""
         return self.meta("model")
 
     def close(self) -> None:
         self.db.close()
-
-    # meta and state
 
     def meta(self, key: str) -> str | None:
         row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
@@ -344,8 +311,6 @@ class Store:
             "INSERT INTO source_state(source, value) VALUES(?, ?) ON CONFLICT(source) DO UPDATE SET value = excluded.value",
             (source, json.dumps(value)))
 
-    # items
-
     def item_count(self, sources: list[str] | None = None) -> int:
         if sources:
             return self.db.execute(f"SELECT count(*) FROM items WHERE source IN ({','.join('?' * len(sources))})",
@@ -353,7 +318,6 @@ class Store:
         return self.db.execute("SELECT count(*) FROM items").fetchone()[0]
 
     def drop_source(self, source: str) -> int:
-        """Removes every item of `source` and where its reading had got to."""
         keys = [k for (k,) in self.db.execute("SELECT key FROM items WHERE source = ?", (source,))]
         for key in keys:
             self.remove(source, key)
@@ -362,7 +326,6 @@ class Store:
         return len(keys)
 
     def matches(self, item: Item, scopes: list[Scope]) -> bool:
-        """Whether `item` (not necessarily stored) lies in one of `scopes`."""
         row = "(SELECT ? AS source, ? AS ref, ? AS mtime, ? AS info) i"
         values = [item.source, item.ref, item.mtime, json.dumps(item.info, ensure_ascii=False)]
         for scope in scopes:
@@ -372,7 +335,6 @@ class Store:
         return False
 
     def drop_where(self, scope: Scope) -> dict[str, int]:
-        """Removes the items `scope` selects; how many per source."""
         where, args = scope.where("i")
         found = self.db.execute(f"SELECT i.source, i.key FROM items i WHERE 1{where}", args).fetchall()
         counts: dict[str, int] = {}
@@ -383,8 +345,6 @@ class Store:
         return counts
 
     def fingerprints(self, source: str, reader: Callable[[str], int | None] | None = None) -> dict[str, str | None]:
-        """Each item's fingerprint; None for an item read by another version than `reader(key)` (`info.reader`), so
-        it is read again."""
         rows = self.db.execute("SELECT key, fingerprint, json_extract(info, '$.reader') FROM items WHERE source = ?",
                                (source,))
         out = {}
@@ -405,7 +365,6 @@ class Store:
         self.db.execute("DELETE FROM segments WHERE item = ?", (item_id,))
 
     def put(self, item: Item, segments: list[Segment]) -> None:
-        """Replaces the item and all its segments (one transaction with the caller's commit)."""
         row = self.db.execute("SELECT id FROM items WHERE source = ? AND key = ?", (item.source, item.key)).fetchone()
         values = (item.kind, item.title, item.ref, item.mtime, item.fingerprint,
                   json.dumps(item.info, ensure_ascii=False), time.time())
@@ -431,10 +390,7 @@ class Store:
                 self.db.execute("INSERT INTO fts(rowid, title, body) VALUES(?, ?, ?)",
                                 (seg_id, title, T.for_index(seg.text or "")))
 
-    # what search reads
-
     def vectors(self, scope: Scope, model: str | None = None) -> Vectors:
-        """Every vector of `model` (default: the active one) in scope."""
         where, args = scope.where()
         rows = self.db.execute(
             f"SELECT s.id, s.item, s.kind, COALESCE(s.script, ''), v.vector FROM vectors v "
@@ -447,9 +403,6 @@ class Store:
                        np.array([r[2] for r in rows]), np.array([r[3] for r in rows]), matrix)
 
     def segment_meta(self, scope: Scope) -> Vectors:
-        """The item, kind and script of every passage and media segment in scope, by id, without their vectors
-        (`matrix` is empty): what a search needs beside scores the query daemon computed. It reads a small covering
-        index instead of the segment rows with their text, so it stays fast when the index file isn't cached."""
         where, args = scope.where()
         rows = self.db.execute(
             f"SELECT s.id, s.item, s.kind, COALESCE(s.script, '') FROM items i "
@@ -459,8 +412,6 @@ class Store:
                        np.array([r[2] for r in rows]), np.array([r[3] for r in rows]), np.zeros((0, 0), np.float16))
 
     def times(self, items: list[int]) -> dict[int, float]:
-        """When each item is from, as a timestamp: a chat message's or mail's own time, else the file's
-        modification time. Items with neither are left out."""
         found: dict[int, float] = {}
         for start in range(0, len(items), 500):
             part = items[start:start + 500]
@@ -472,7 +423,6 @@ class Store:
         return found
 
     def match_words(self, pattern: str, scope: Scope, limit: int = 2000) -> list[tuple[int, int]]:
-        """Items whose segments match an FTS5 `pattern`, best first, each with its best segment."""
         where, args = scope.where()
         try:
             rows = self.db.execute(
@@ -486,14 +436,12 @@ class Store:
         return list(seen.items())
 
     def record_open(self, terms: list[str], row: int) -> None:
-        """Remembers that a search with these words led to opening item `row` (implicit feedback)."""
         source, key = self.db.execute("SELECT source, key FROM items WHERE id = ?", (row,)).fetchone()
         self.db.execute("INSERT INTO opened(terms, source, key, at) VALUES(?, ?, ?, ?)",
                         (" ".join(sorted(set(terms))), source, key, time.time()))
         self.db.commit()
 
     def opened_for(self, terms: list[str], rows) -> dict[int, int]:
-        """How often each of `rows` was opened after a search sharing at least half of `terms`."""
         wanted = set(terms)
         if not wanted:
             return {}
@@ -518,7 +466,6 @@ class Store:
                 "ref": ref or "", "info": json.loads(info or "{}"), "key": key, "mtime": mtime}
 
     def segment(self, segment: int) -> tuple[str | None, str | None, str, str | None]:
-        """(kind, loc, text, lines) of a segment."""
         found = self.db.execute("SELECT kind, loc, text, lines FROM segments WHERE id = ?", (segment,)).fetchone()
         return found if found else (None, None, "", None)
 
@@ -526,8 +473,6 @@ class Store:
         found = self.db.execute("SELECT text FROM segments WHERE item = ? AND kind = 'text' ORDER BY id LIMIT 1",
                                 (row,)).fetchone()
         return found[0] if found else ""
-
-    # vectors that wait for a model: keyword search has the segment already
 
     def _missing(self, model: str, sources: list[str] | None) -> tuple[str, list]:
         where = ("FROM segments s JOIN items i ON i.id = s.item WHERE s.input IS NOT NULL AND NOT EXISTS "
@@ -540,8 +485,6 @@ class Store:
 
     def pending(self, model: str | None = None, sources: list[str] | None = None,
                 limit: int = 64) -> list[tuple[int, tuple[str | None, str]]]:
-        """Segments whose text is in keyword search but that have no vector of `model` (default: the active one)
-        yet, oldest first, with what the model reads: (title, text)."""
         where, args = self._missing(model or self.model or "", sources)
         return [(seg, tuple(json.loads(raw))) for seg, raw in self.db.execute(
             f"SELECT s.id, s.input {where} ORDER BY s.id LIMIT ?", [*args, limit])]
@@ -551,7 +494,6 @@ class Store:
         return self.db.execute(f"SELECT count(*) {where}", args).fetchone()[0]
 
     def pending_by_source(self, model: str) -> dict[str, tuple[int, int]]:
-        """For each source: (passages without a vector of `model`, passages a text model reads)."""
         out: dict[str, tuple[int, int]] = {}
         for source, total, done in self.db.execute(
                 "SELECT i.source, count(*), count(v.segment) FROM segments s JOIN items i ON i.id = s.item "
@@ -561,15 +503,12 @@ class Store:
         return out
 
     def set_vector(self, segment: int, model: str, vector, embed: tuple[str | None, str], embed_hash: str) -> None:
-        """Stores a segment's vector of `model`, unless the segment was replaced meanwhile (then nothing happens)."""
         self.db.execute(
             "INSERT OR REPLACE INTO vectors(segment, model, vector, hash) SELECT ?, ?, ?, ? "
             "WHERE EXISTS (SELECT 1 FROM segments WHERE id = ? AND input = ?)",
             (segment, model, np.asarray(vector, np.float16).tobytes(), embed_hash, segment, input_json(embed)))
 
     def known_vectors(self, model: str, hashes: list[str]) -> dict[str, np.ndarray]:
-        """Stored vectors of `model` for these inputs, from any item: unchanged passages of an edited note, or a
-        file that moved, keep their vectors instead of being embedded again."""
         found: dict[str, np.ndarray] = {}
         for start in range(0, len(hashes), 500):
             part = hashes[start:start + 500]
@@ -580,7 +519,6 @@ class Store:
         return found
 
     def models(self) -> dict[str, int]:
-        """Each model version the index holds vectors of, with how many."""
         return dict(self.db.execute("SELECT model, count(*) FROM vectors GROUP BY model"))
 
     def drop_vectors(self, model: str) -> int:
@@ -589,9 +527,6 @@ class Store:
         return n
 
     def unreadable(self, model: str, active: str | None, encoders: tuple[str, ...]) -> dict[str, list[str]]:
-        """Items whose vectors of `model` can't be made from what the index keeps, by source: media of the kinds in
-        `encoders` (pictures, sound: their bytes aren't kept), and passages with a vector of the active model but no
-        stored input. Reading them again gives the model their input."""
         out: dict[str, set[str]] = {}
         marks = ",".join("?" * len(MEDIA))
         wanted = ",".join("?" * len(encoders)) or "NULL"
@@ -604,7 +539,6 @@ class Store:
         return {k: sorted(v) for k, v in out.items()}
 
     def stored_item(self, source: str, key: str) -> Item | None:
-        """The item as the source planned it, to read it again: its info without what reading it added."""
         found = self.db.execute("SELECT kind, title, ref, mtime, fingerprint, info FROM items WHERE source = ? AND key = ?",
                                 (source, key)).fetchone()
         if found is None:
@@ -614,8 +548,6 @@ class Store:
         return Item(source, key, kind, title or "", ref or "", mtime, fingerprint, info)
 
     def media_waiting(self, source: str) -> set[str]:
-        """Keys of the source's items with media still to embed (long recordings, videos, scanned PDFs are embedded
-        a step at a time)."""
         return {key for (key,) in self.db.execute(
             "SELECT key FROM items WHERE source = ? AND json_extract(info, '$.media_waiting') > 0", (source,))}
 
@@ -641,8 +573,6 @@ class Store:
         return out
 
     def sample_texts(self, count: int, model: str, seed: int = 0) -> list[tuple[int, int, str]]:
-        """Up to `count` text passages with a vector of `model`, the same ones on every call with the same index and
-        seed: (segment, item, text)."""
         rows = self.db.execute("SELECT s.id, s.item, s.text FROM segments s JOIN vectors v ON v.segment = s.id "
                                "AND v.model = ? WHERE s.kind = 'text' AND length(s.text) >= 80 ORDER BY s.id",
                                (model,)).fetchall()
@@ -656,8 +586,6 @@ class Store:
 
     def commit(self) -> None:
         self.db.commit()
-
-    # runs
 
     def start_run(self, source: str) -> int:
         run = self.db.execute("INSERT INTO runs(source, started) VALUES(?, ?)", (source, time.time())).lastrowid
@@ -676,7 +604,6 @@ class Store:
         self.db.commit()
 
     def find(self, ref: str) -> int:
-        """The row id of an item named by `#<id prefix>`, its `ref`, or `source:key`."""
         if ref.startswith("#") and len(ref) >= 5:
             prefix = ref[1:].lower()
             hits = [(row, f"{src}:{key}") for row, src, key in self.db.execute("SELECT id, source, key FROM items")
@@ -691,7 +618,6 @@ class Store:
         return hits[0][0]
 
     def item(self, row: int, loc: str | None = None) -> dict:
-        """An item's metadata and its text: one passage when `loc` is given, else every passage stitched in order."""
         source, key, kind, title, ref, mtime, info = self.db.execute(
             "SELECT source, key, kind, title, ref, mtime, info FROM items WHERE id = ?", (row,)).fetchone()
         segments = self.db.execute(
@@ -710,7 +636,6 @@ class Store:
 
     def recent(self, since: float, scope: Scope | None = None, exclude_sessions: list[str] | None = None,
                limit: int = 50) -> list[dict]:
-        """Items from `since` (epoch seconds) on, newest first: chat turns and changed files alike."""
         where, args = (scope or Scope()).where("i")
         args = [since, *args]
         out = []
@@ -734,7 +659,6 @@ class Store:
         return out
 
     def session_turns(self, session: str, since: float, limit: int) -> list[dict]:
-        """Chat turns of `session` (any source) from `since` (epoch seconds) on, newest first: their `#id` and text."""
         out = []
         for row, source, key in self.db.execute(
                 "SELECT id, source, key FROM items WHERE mtime >= ? AND kind = 'chat' "
@@ -745,8 +669,6 @@ class Store:
         return out
 
     def same_message(self, row: int) -> list[str]:
-        """Refs of the same message recorded elsewhere: another copy of a mail, the same chat message in another
-        source (`same_message_key`)."""
         info, mtime = self.db.execute("SELECT info, mtime FROM items WHERE id = ?", (row,)).fetchone()
         key, window = same_message_key(json.loads(info or "{}"))
         if key is None:
@@ -756,7 +678,6 @@ class Store:
             if abs((other or 0) - (mtime or 0)) <= window]
 
     def neighbours(self, row: int, around: int) -> list[dict]:
-        """The chat turns around item `row` in its session, in time order (the item itself included)."""
         source, info = self.db.execute("SELECT source, info FROM items WHERE id = ?", (row,)).fetchone()
         session = json.loads(info or "{}").get("session")
         if session is None:
@@ -769,7 +690,6 @@ class Store:
         return [self.item(r) for r in ids[max(0, at - around): at + around + 1]]
 
     def dump(self, model: str | None):
-        """Every item with its segments, for export: `(item dict, [segment dicts with `model`'s vector as bytes])`."""
         for row, source, key, kind, title, ref, mtime, fingerprint, info in self.db.execute(
                 "SELECT id, source, key, kind, title, ref, mtime, fingerprint, info FROM items ORDER BY id").fetchall():
             segments = [{"kind": k, "loc": loc, "text": text, "lines": lines,
@@ -794,9 +714,6 @@ class Store:
     NAME_ONLY_EXAMPLES = 3
 
     def name_only(self) -> dict[str, dict]:
-        """Per source, the items found only by their name (no passage or media of their own): how many, and for each
-        reason (`info.unread`; "unrecorded" for items read before reasons were kept) how many, of which file
-        types, with a few examples."""
         out: dict[str, dict] = {}
         for source, key, ref, why in self.db.execute(
                 "SELECT source, key, ref, json_extract(info, '$.unread') FROM items i WHERE NOT EXISTS "
@@ -854,10 +771,6 @@ class Store:
 
 
 def _migrate_single_model(db: sqlite3.Connection) -> None:
-    """An index from before model profiles kept one vector per segment (`segments.vector`, `embed_hash`) and the
-    model's input only while the vector was pending. Moves the vectors to `vectors` under the index's version, keeps
-    pending inputs as (title, text), and drops the old columns. Inputs of passages that had a vector weren't kept:
-    a switch to another model reads those items again."""
     import re
 
     (version,) = db.execute("SELECT value FROM meta WHERE key = 'vector_version'").fetchone() or ("",)
@@ -881,8 +794,6 @@ def _migrate_single_model(db: sqlite3.Connection) -> None:
 
 
 def _fill_scripts(db: sqlite3.Connection) -> None:
-    """Sets the script of segments that have none: every segment of an index made before segments had one, and any
-    an older rummage wrote into this index since."""
     last = -1
     while rows := db.execute("SELECT id, kind, text, input FROM segments WHERE script IS NULL AND id > ? "
                              "ORDER BY id LIMIT 5000", (last,)).fetchall():
@@ -893,7 +804,6 @@ def _fill_scripts(db: sqlite3.Connection) -> None:
 
 
 def _stitch(text: str, piece: str, longest: int = 400) -> str:
-    """Appends `piece` to `text`, dropping the start of `piece` that repeats the end of `text` (passages overlap)."""
     if not text:
         return piece
     for size in range(min(longest, len(text), len(piece)), 20, -1):

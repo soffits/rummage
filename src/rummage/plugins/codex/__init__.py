@@ -1,13 +1,3 @@
-"""Codex CLI sessions: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` and `archived_sessions/` (`$CODEX_HOME`),
-read-only; cold sessions that Codex compressed to `.jsonl.zst` are read too (with the `dsh-sessions` extra's
-zstandard).
-
-Each line is `{timestamp, type, payload}`. The turn is a `user_message` event and the `agent_message` events after
-it, the text the Codex UI shows; tool calls and their output are other record types and are skipped. The session
-id, working directory and model come from `session_meta` and `turn_context`. Subagent and internal sessions are
-skipped.
-"""
-
 from __future__ import annotations
 
 import os

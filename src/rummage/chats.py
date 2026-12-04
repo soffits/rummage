@@ -1,11 +1,3 @@
-"""What chat sources share: a turn is one person's message plus the assistant's visible reply after it, and it
-becomes one item that points back to the session and the message.
-
-`AppendOnlyLogs` plans sources whose sessions are append-only JSONL files (one file per session): it remembers per
-file how far it read and starts the next read at the last turn's first line, so a growing session costs only its
-new lines and the last turn's reply keeps growing in place.
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -27,26 +19,24 @@ from .store import Item, Segment
 HUMAN_EMBED_CHARS = 1200
 REPLY_EMBED_CHARS = 600
 QUOTE_EMBED_CHARS = 600
-# Bump when chat sources read their logs differently (what counts as a message, how a turn is cut into passages):
-# every chat log is then planned again once, and items whose fingerprint changed are read again.
 CHAT_READER = 1
 
 
 @dataclass
 class Turn:
     session: str
-    message: str            # the person's message id (or event seq) in its session
+    message: str
     time: float
     speaker: str
     text: str
     session_title: str = ""
     channel: str = ""
     replies: list[str] = field(default_factory=list)
-    project: str = ""        # the working directory or project the session ran in
-    model: str = ""          # the model that replied, when the log says
-    offset: int = 0          # byte offset of the person's line in its log file (append-only logs)
-    context: str = ""        # notices and the quoted message a chat client put before the person's words
-    images: list[ChatImage] = field(default_factory=list)   # pictures sent with the message
+    project: str = ""
+    model: str = ""
+    offset: int = 0
+    context: str = ""
+    images: list[ChatImage] = field(default_factory=list)
 
     @property
     def reply(self) -> str:
@@ -54,7 +44,6 @@ class Turn:
 
 
 def people_map(path: str | None) -> dict:
-    """`{"telegram_users": {"<id>": "<name>"}, "oidc_users": {"<sub>": "<name>"}, "web": "<name>"}`."""
     if not path:
         return {}
     try:
@@ -64,19 +53,13 @@ def people_map(path: str | None) -> dict:
 
 
 _NOTICE = re.compile(r"^(?:\[[^\]\n]{0,300}\]\s*)+")
-# Leading notices a chat client adds before a person's words (a sender line, "[Replying to ...]"), with the quoted
-# message after them (`> ` lines, and a parenthesized note right under them, such as where to read more), up to
-# the person's own words.
 _SCAFFOLD = re.compile(r"\A\[[^\]\n]{0,300}\][ \t]*(?:\n|\Z)(?:\[[^\]\n]{0,300}\][ \t]*(?:\n|\Z)"
                        r"|>[^\n]*(?:\n|\Z)(?:\([^\n]{0,300}\)[ \t]*(?:\n|\Z))?|[ \t]*\n)*")
-# A bracket left open where a title was cut off: the start of a notice, not the title's words.
 _CUT_NOTICE = re.compile(r"\s*\[[^\]]*\Z")
 CONTEXT_CHARS = 400
 
 
 def split_scaffold(text: str) -> tuple[str, str]:
-    """`(context, words)`: the notices and quoted message a chat client put before a person's words, and the words.
-    Text without leading notices is all words."""
     m = _SCAFFOLD.match(text)
     if not m or not text[m.end():].strip():
         return "", text
@@ -84,21 +67,15 @@ def split_scaffold(text: str) -> tuple[str, str]:
 
 
 def clean_title(title: str) -> str:
-    """A session title without a notice it was cut from (`Telegram-Alex-[Telegram message from ...`)."""
     return _CUT_NOTICE.sub("", title).rstrip(" -·:,")
 
 
 def said_key(text: str) -> str:
-    """What a person's message says, as a short key that stays the same when another program recorded it with a
-    notice in front (a sender tag, a channel header) or other spacing: one message seen by two sources gets the same
-    key."""
     core = " ".join(_NOTICE.sub("", text.strip()).split()).lower()[:300]
     return hashlib.sha1(core.encode("utf-8")).hexdigest()[:16]
 
 
 def turn_item(source: str, prefix: str, turn: Turn, assistant: str) -> Item:
-    """The item for a turn. Notices and a quoted message before the person's words are kept as `context` in the
-    info, not as their words; a session title cut inside a notice loses the notice."""
     turn.context, turn.text = split_scaffold(turn.text)
     context = turn.context
     turn.session_title = clean_title(turn.session_title)
@@ -127,21 +104,16 @@ def turn_item(source: str, prefix: str, turn: Turn, assistant: str) -> Item:
         info["images"] = len(turn.images)
     item = Item(source, f"{turn.session}:{turn.message}", "chat", title, f"{prefix}:{turn.session}#{turn.message}",
                 turn.time, fingerprint, info)
-    item._turn = (turn, assistant)  # type: ignore[attr-defined]
+    item._turn = (turn, assistant)  # type: ignore
     return item
 
 
 def keep_chars(spec: dict) -> int:
-    """How many characters of each side of a turn a chat source keeps (`keep_chars`)."""
     return int(spec.get("keep_chars", KEEP_CHARS))
 
 
 def turn_segments(item: Item, keep: int) -> list[Segment]:
-    """A turn's name line, its text (up to `keep` characters of the message and of the reply; a cut is recorded on
-    the item) and, when the person replied to a quoted message, that quote as a passage of its own. The quote
-    matches words and meaning like the rest, but a long quote never shares a vector with a short answer, so the
-    answer's own passage stays about what the person said."""
-    turn, assistant = item._turn  # type: ignore[attr-defined]
+    turn, assistant = item._turn  # type: ignore
     when = item.info.get("time", "")[:10]
     human = turn.text.strip()
     reply = turn.reply
@@ -169,23 +141,19 @@ def turn_segments(item: Item, keep: int) -> list[Segment]:
 
 
 class ChatSource(Source):
-    """A source of chat turns: its items are `turn_item`s, read into passages by `turn_segments`, and the pictures
-    its turns carry into image vectors and OCR passages by `image_segments` (when it sets `reading`)."""
     reader = CHAT_READER
     keep_chars: int
     reading: D.Reading | None = None
 
     def load(self, item: Item) -> list[Segment]:
         segments = turn_segments(item, self.keep_chars)
-        turn = item._turn[0]  # type: ignore[attr-defined]
+        turn = item._turn[0]  # type: ignore
         if turn.images and self.reading is not None:
             segments += image_segments(item, turn.images, self.reading)
         return segments
 
 
 def text_blocks(content, kinds: tuple[str, ...] = ("text", "input_text", "output_text")) -> str:
-    """The visible text of a message's content: a string, or the text of its text blocks (tool calls, tool
-    results, reasoning and images left out)."""
     if isinstance(content, str):
         return content.strip()
     if isinstance(content, dict):
@@ -200,8 +168,6 @@ def text_blocks(content, kinds: tuple[str, ...] = ("text", "input_text", "output
 
 
 def read_jsonl(path: Path, start: int = 0) -> tuple[list[tuple[int, dict]], int]:
-    """`(offset, record)` for every complete line from byte `start` on, and the offset after the last complete
-    line (a half-written last line is left for the next read). `.zst` files are read whole and decompressed."""
     if path.suffix == ".zst":
         import zstandard
 
@@ -233,10 +199,6 @@ Parser = Callable[[Iterable[tuple[int, dict]], dict], list[Turn]]
 
 
 class AppendOnlyLogs:
-    """Plans a chat source whose sessions are append-only JSONL files. `parse(records, ctx)` turns a file's
-    records (from where reading resumed) into turns, keeping what it learns about the session (id, project,
-    model, title) in `ctx`, which is saved with the file's read position. With `rewrites`, a changed file is read
-    from the start (for logs that patch earlier records)."""
 
     def __init__(self, source: str, prefix: str, assistant: str, parse: Parser, rewrites: bool = False,
                  read: Callable[[Path, int], tuple[list[tuple[int, dict]], int]] = read_jsonl):
@@ -272,7 +234,7 @@ class AppendOnlyLogs:
                 turns = self.parse(records, ctx)
             except Exception:
                 if old:
-                    seen[str(path)] = old  # unreadable now (mid-write): try again next run
+                    seen[str(path)] = old
                 continue
             session = ctx["session"]
             if ctx.get("skip"):
@@ -302,7 +264,6 @@ def session_files(roots: Iterable[Path], patterns: Iterable[str]) -> Iterator[Pa
 
 
 def iso_time(value) -> float:
-    """Epoch seconds from an ISO 8601 string or a number of seconds or milliseconds."""
     if isinstance(value, (int, float)):
         return value / 1000 if value > 1e11 else float(value)
     if isinstance(value, str) and value:

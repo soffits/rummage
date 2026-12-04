@@ -1,6 +1,3 @@
-"""Memory exports from other systems, with files shaped like the real ones: mem0's `get_all` (open source and
-platform) and CLI JSON, a Letta Agent File and a passages list, Zep/Graphiti facts, and a pasted memory list."""
-
 import json
 
 import pytest
@@ -91,7 +88,7 @@ def test_mem0_get_all_open_source(tmp_path):
     item = items["export.json#8a1e7f02-55c1-4b0f-a3b2-6d9e0f4c7a20"]
     assert item.kind == "memory"
     assert item.info["user"] == "alex" and item.info["agent"] == "travel-bot" and item.info["origin"] == "mem0"
-    assert item.info["time"].startswith("2026-04-01")      # updated_at wins over created_at
+    assert item.info["time"].startswith("2026-04-01")
     segments = src.load(item)
     assert segments[1].text == "Is allergic to peanuts"
     assert segments[1].embed[1] == "Is allergic to peanuts" and "about alex" in segments[1].embed[0]
@@ -114,7 +111,7 @@ def test_mem0_jsonl_and_user_from_settings(tmp_path):
 
 def test_letta_agent_file_blocks(tmp_path):
     src, _, items = _read(tmp_path, "letta", AGENT_FILE, name="helper.af")
-    assert set(items) == {"helper.af#block-0", "helper.af#block-1"}      # the empty block is left out
+    assert set(items) == {"helper.af#block-0", "helper.af#block-1"}
     human = items["helper.af#block-0"]
     assert human.info["label"] == "human" and human.info["agent"] == "research-helper"
     assert human.info["origin"] == "Letta" and human.info["time"].startswith("2026-01-05")
@@ -124,7 +121,7 @@ def test_letta_agent_file_blocks(tmp_path):
 def test_letta_first_agent_file_version(tmp_path):
     legacy = {"name": "old-agent", "core_memory": [{"id": "b1", "label": "human", "value": "Likes tea"}],
               "messages": []}
-    _, _, items = _read(tmp_path, "letta", json.dumps(legacy), name="old.af")   # written as one JSON string
+    _, _, items = _read(tmp_path, "letta", json.dumps(legacy), name="old.af")
     assert items["old.af#b1"].info["agent"] == "old-agent"
 
 
@@ -138,7 +135,7 @@ def test_letta_passages_list(tmp_path):
 def test_zep_facts_say_when_they_stopped_being_true(tmp_path):
     src, _, items = _read(tmp_path, "zep", {"nodes": [], "edges": ZEP_EDGES}, user="emily")
     current, ended = items["export.json#e1"], items["export.json#e2"]
-    assert current.mtime == 1779235200.0 and current.info["user"] == "emily"     # valid_at, 2026-05-20
+    assert current.mtime == 1779235200.0 and current.info["user"] == "emily"
     assert src.load(current)[1].text == "Emily works at Acme as a painter"
     assert src.load(ended)[1].text == "Emily lives in Lisbon (no longer true since 2026-04-01)"
 

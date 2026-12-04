@@ -1,8 +1,3 @@
-"""`rummage service install|uninstall|show`: run `rummage watch` under the operating system's own supervisor, so it
-starts at login and comes back if it stops: a systemd user unit on Linux, a launchd agent on macOS, a scheduled
-task at logon on Windows. `show` prints what `install` would write, without touching anything.
-"""
-
 from __future__ import annotations
 
 import os

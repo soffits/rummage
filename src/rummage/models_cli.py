@@ -1,5 +1,3 @@
-"""`rummage models`: list model profiles, switch, compare, and steer a switch (swap, cancel, rollback, prune)."""
-
 from __future__ import annotations
 
 import json

@@ -1,6 +1,3 @@
-"""Recall with the pictures of a prompt: items whose pictures look like it join the cues, the text cues never wait for
-them, and a picture that isn't embedded in time adds nothing."""
-
 import hashlib
 import io
 import json
@@ -18,7 +15,6 @@ from rummage.store import Store
 
 
 class PictureModel:
-    """A vector per picture: its bytes decide it, so a copy of a picture has the same vector."""
 
     has_media = True
 
@@ -66,7 +62,7 @@ def _setup(tmp_path, monkeypatch, reply="ready"):
     monkeypatch.setattr(D, "query_scores", lambda data_dir, text, version=None, timeout=10.0: (model.texts([text])[0], None))
     monkeypatch.setattr(X, "query_picture", lambda raw, ffmpeg=None: raw)
     sent = tmp_path / "sent.png"
-    sent.write_bytes(picture(7 * 8))   # a copy of photo7
+    sent.write_bytes(picture(7 * 8))
     return cfg, sent, asked
 
 
@@ -82,7 +78,7 @@ def test_a_picture_that_looks_like_an_indexed_one_adds_its_cue(tmp_path, capsys,
     block = reply["hookSpecificOutput"]["additionalContext"]
     assert "photo7.png" in block and "looks like the picture sent" in block and "photo8.png" not in block
     assert reply["rummage"]["pictures"] == {"asked": 1, "searched": 1}
-    assert len(asked) == 1 and 0 < asked[0] <= 2.0   # the picture waits no longer than the budget
+    assert len(asked) == 1 and 0 < asked[0] <= 2.0
 
 
 def test_a_message_of_only_a_picture_is_searched_by_it(tmp_path, capsys, monkeypatch):

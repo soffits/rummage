@@ -1,4 +1,3 @@
-"""Ranking terms beyond meaning and words: the script a passage is in, and how recent a match is."""
 import sqlite3
 
 import numpy as np
@@ -12,7 +11,6 @@ DAY = 86400.0
 
 
 def _vector(query: np.ndarray, cosine: float, rng: np.random.Generator) -> np.ndarray:
-    """A unit vector at `cosine` to `query`."""
     other = rng.normal(size=DIM)
     other -= other @ query * query
     other /= np.linalg.norm(other)
@@ -33,13 +31,11 @@ def test_script_names_the_writing_system():
     assert T.script("Where are the spare keys kept?") == "LATIN"
     assert {T.script("车库钥匙放在哪里"), T.script("鍵はどこですか"), T.script("열쇠는 어디에")} == {"CJK"}
     assert T.script("Где лежат ключи") == "CYRILLIC"
-    assert T.script("今天用 Python 写了一个脚本") == "CJK"   # a CJK sentence with a Latin word in it
+    assert T.script("今天用 Python 写了一个脚本") == "CJK"
     assert T.script("12:30 / 2026-11-15") == ""
 
 
 def test_word_bonus_counts_as_far_as_the_matches_share_the_query_script(tmp_path):
-    """When most meaning matches are in another script, exact words (which only that script can hold) don't
-    decide; within one script they count fully."""
     rng = np.random.default_rng(2)
     q = _query(rng)
     store = Store(tmp_path / "index.db")
@@ -58,8 +54,6 @@ def test_word_bonus_counts_as_far_as_the_matches_share_the_query_script(tmp_path
 
 
 def test_newer_plausible_match_comes_before_older_repeats(tmp_path):
-    """Three older chat turns share more of the question's words; two newer items answer it with fewer of them. A
-    newer one ranks first; without the recency term the old turns win."""
     rng = np.random.default_rng(3)
     q = _query(rng)
     store = Store(tmp_path / "index.db")
@@ -88,14 +82,14 @@ def test_segments_without_a_script_get_one_on_open(tmp_path):
     store.commit()
     store.close()
     db = sqlite3.connect(path)
-    db.execute("DROP INDEX segments_no_script")   # an index from before scripts had neither index
+    db.execute("DROP INDEX segments_no_script")
     db.execute("DROP INDEX segments_meta")
     db.execute("ALTER TABLE segments DROP COLUMN script")
     db.commit()
     db.close()
     store = Store(path)
     assert sorted(r[0] for r in store.db.execute("SELECT script FROM segments")) == ["CJK", "LATIN"]
-    store.db.execute("UPDATE segments SET script = NULL")   # rows an older rummage wrote into this index
+    store.db.execute("UPDATE segments SET script = NULL")
     store.commit()
     store.close()
     store = Store(path)

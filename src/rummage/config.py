@@ -1,51 +1,3 @@
-"""Settings: one TOML file (`$RUMMAGE_CONFIG`, else `~/.config/rummage/config.toml`; on Windows
-`%APPDATA%\\rummage\\config.toml`). Data defaults to `~/.local/share/rummage` (`%LOCALAPPDATA%\\rummage`).
-
-    data_dir = "~/.local/share/rummage"      # index, runtime (llama.cpp + model), sticker pictures, logs
-
-    [runtime]
-    threads = 2                               # CPU threads for llama.cpp's background vectors (queries use one)
-    # max_threads = "auto"                    # use up to this many (auto: cores - 1) while the machine is idle
-    # background_threads = "auto"             # all background work together (auto: cores - 1); searches not counted
-    nice = 10
-    # llama_server = "/usr/bin/llama-server"  # instead of the pinned build
-
-    [embedder]
-    model = "embeddinggemma-2"                # the model profile to use (`rummage models`); changing it switches
-    #                                         # the index over in the background
-    # url = "http://gpu-box:8080"             # a llama-server running the same model, used for indexing when it
-    #                                         # answers and agrees with the model's reference vectors
-
-    # [ocr]
-    # url = "http://gpu-box:8081"             # an `rummage ocr-serve` that reads pictures and scanned pages for this
-    #                                         # machine (a faster one; pictures are sent to it, the cache stays here)
-
-    # [models.<name>]                         # more model profiles: see `rummage/models.py`
-
-    [daemon]
-    idle_minutes = 20                         # a query daemon a search starts exits after this long unused;
-                                              # 0: searches don't start one
-
-    # default_scope = "all"                   # what a query from a folder no scope covers sees (or a scope name)
-    # project_scopes = true                   # a git repo a query runs in is a scope of its own
-
-    # [aliases]                               # words that mean the same: a search for one finds the others
-    # deepseek = ["ds"]                       # (long form = its short forms; both ways)
-
-    [sources.notes]
-    type = "files"
-    root = "~/Documents"
-    # enabled = false                         # keep the settings but don't index it
-    # local = true                            # seen only by queries from inside its root (a project's own files)
-
-    # [scopes.home]                           # queries from these folders see these whole sources, plus whatever
-    # dirs = ["~/assistant"]                  # lies under the folders (files there, chats held there)
-    # sources = ["*"]
-
-Sources of another program's history (agent sessions) are never indexed unless a section for them is present and
-not disabled; `rummage sources enable <name>` writes one.
-"""
-
 from __future__ import annotations
 
 import os
@@ -62,7 +14,7 @@ class Config:
     data_dir: Path
     threads: int = 2
     max_threads: int = 0
-    background_threads: int = 1   # what reading and making vectors may use together; queries are not counted
+    background_threads: int = 1
     nice: int = 10
     llama_server: str | None = None
     embedder_url: str | None = None
@@ -74,7 +26,7 @@ class Config:
     scopes: dict[str, dict] = field(default_factory=dict)
     default_scope: str = "all"
     project_scopes: bool = True
-    aliases: dict[str, list[str]] = field(default_factory=dict)   # `[aliases]`: forms that mean the same (aliases.py)
+    aliases: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def index_path(self) -> Path:
@@ -84,9 +36,6 @@ class Config:
     def log_dir(self) -> Path:
         return self.data_dir / "logs"
 
-    # A reading run and a vector-making run may go at once (a watch keeps one of each), so `background_threads` is
-    # split: making vectors gets `threads` (up to `max_threads` on idle cores), reading the rest. Inside a reading
-    # run OCR and the picture embedder take turns, so both get the whole reading share.
     @property
     def vector_threads(self) -> int:
         return max(1, min(self.threads, self.background_threads - 1 if self.background_threads > 1 else 1))
@@ -99,23 +48,16 @@ class Config:
     def reading_threads(self) -> int:
         return max(1, self.background_threads - self.vector_threads)
 
-    # A query is one short burst at normal priority that a person (or a prompt hook's budget) waits on, while
-    # background work runs niced. It gets one thread: llama.cpp's threads wait for each other at every layer, so with
-    # more threads a query is only as fast as the one whose core other normal-priority work holds, and its time swings
-    # with the load. One thread takes the same time idle or busy (measured in docs/decisions.md, "Runtime").
     @property
     def query_threads(self) -> int:
         return 1
 
-    # A picture query is a longer burst than a text query (about 3 s on one thread, 1.2 s on three), so it gets more
-    # threads, for as long as it runs: it is made at normal priority, which niced background work gives way to.
     @property
     def picture_query_threads(self) -> int:
         return max(1, min(3, usable_cores() - 1))
 
 
 def usable_cores() -> int:
-    """The cores this process may run on (its CPU affinity where the system has one)."""
     if hasattr(os, "sched_getaffinity"):
         return max(1, len(os.sched_getaffinity(0)))
     return max(1, os.cpu_count() or 1)
@@ -176,18 +118,14 @@ def load(path: Path | None = None) -> Config:
 
 
 def masks_secrets(cfg: Config, source: str) -> bool:
-    """Whether output from `source` hides credentials (`mask_secrets`, on unless switched off)."""
     return (cfg.sources.get(source) or {}).get("mask_secrets", True) is not False
 
 
 def enabled(cfg: Config) -> list[str]:
-    """Configured sources that aren't switched off."""
     return [name for name, spec in cfg.sources.items() if spec.get("enabled", True) is not False]
 
 
 def set_enabled(path: Path, name: str, spec: dict, on: bool) -> None:
-    """Switches source `name` on or off in the config file, keeping everything else as written. A missing section
-    is appended with `spec`."""
     import re
 
     text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -212,7 +150,6 @@ def set_enabled(path: Path, name: str, spec: dict, on: bool) -> None:
 
 
 def set_model(path: Path, name: str) -> None:
-    """Writes `model = name` into the config's `[embedder]` section, keeping everything else as written."""
     import re
 
     text = path.read_text(encoding="utf-8") if path.exists() else ""

@@ -53,7 +53,6 @@ def test_mbox_and_since(tmp_path):
 
 
 class FakeIMAP:
-    """imaplib.IMAP4_SSL stand-in: one folder, three messages, records whether anything could set \\Seen."""
 
     def __init__(self, host, port):
         self.messages = {1: _message("First", "one").as_bytes(), 2: _message("Second", "two").as_bytes(),
@@ -100,7 +99,6 @@ def test_imap_reads_read_only_and_resumes_by_uid(monkeypatch):
     known = {i.key: i.fingerprint for i in plan.upserts}
     again = src.plan(known, plan.state)
     assert list(again.upserts) == [] and again.removed == []
-    # a message another reader version read is fetched again, by its UID, though the cursor is past it
     known["INBOX/777/2"] = None
     fake.clear()
     assert [i.title for i in src.plan(known, plan.state).upserts] == ["Second"]
@@ -172,7 +170,7 @@ def test_jmap_account_read_only(tmp_path):
 
         def do_GET(self):
             assert self.headers["Authorization"].startswith("Basic ")
-            assert self.headers["User-Agent"].startswith("rummage/")   # servers that refuse Python's default
+            assert self.headers["User-Agent"].startswith("rummage/")
             if self.path == "/session":
                 port = self.server.server_port
                 return self._send({"apiUrl": f"http://127.0.0.1:{port}/api",
@@ -203,7 +201,7 @@ def test_jmap_account_read_only(tmp_path):
         items = list(src.plan({}, {}).upserts)
         assert [i.title for i in items] == ["Flight booked"]
         assert "9:40" in " ".join(s.text for s in src.load(items[0]))
-        assert set(seen_methods) <= {"Mailbox/get", "Email/query", "Email/get"}   # nothing that changes mail
+        assert set(seen_methods) <= {"Mailbox/get", "Email/query", "Email/get"}
     finally:
         server.shutdown()
 

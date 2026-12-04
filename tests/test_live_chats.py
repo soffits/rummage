@@ -1,6 +1,3 @@
-"""Chats as they happen: agent sessions switched on, read into keyword search at once, vectors later, recall that
-sees another session from minutes ago, context around a hit, masked credentials."""
-
 import datetime as dt
 import json
 import threading
@@ -54,7 +51,7 @@ def test_agent_history_is_off_until_enabled(tmp_path, monkeypatch, capsys):
     assert "[sources.claude-code]" in cfg.read_text()
     cfg.write_text(cfg.read_text().replace("[sources.claude-code]", "[sources.my-claude]"), encoding="utf-8")
     code, out = _run(capsys, "--config", str(cfg), "sources", "--json")
-    assert "claude-code" not in json.loads(out)["detected"]   # configured under another name: not offered again
+    assert "claude-code" not in json.loads(out)["detected"]
     cfg.write_text(cfg.read_text().replace("[sources.my-claude]", "[sources.claude-code]"), encoding="utf-8")
     code, _ = _run(capsys, "--config", str(cfg), "index", "--no-embed", "-q")
     assert code == 0
@@ -75,7 +72,7 @@ def test_setup_lists_found_histories_and_asks_before_switching_one_on(tmp_path, 
     _, cfg = _setup(tmp_path, monkeypatch)
     monkeypatch.setattr("rummage.sources.detected", lambda: {"claude-code": {"type": "claude-code"},
                                                              "codex": {"type": "codex"}})
-    cli.offer_found(C.load(cfg))    # not at a terminal: listed with the commands, nothing switched on
+    cli.offer_found(C.load(cfg))
     out = capsys.readouterr().out
     assert "rummage sources enable claude-code" in out and "rummage sources enable codex" in out
     assert "[sources." not in cfg.read_text()
@@ -88,7 +85,7 @@ def test_setup_lists_found_histories_and_asks_before_switching_one_on(tmp_path, 
     out = capsys.readouterr().out
     assert "[sources.claude-code]" in cfg.read_text() and "[sources.codex]" not in cfg.read_text()
     assert "rummage sources disable claude-code" in out
-    cli.offer_found(C.load(cfg))    # what is on is not offered again
+    cli.offer_found(C.load(cfg))
     assert "claude-code" not in capsys.readouterr().out
 
     code, out = _run(capsys, "--config", str(cfg), "project", "ensure", "--cwd", str(tmp_path), "--no-start", "--json")
@@ -101,7 +98,6 @@ def test_new_lines_are_searchable_while_another_run_makes_vectors(tmp_path, monk
     _run(capsys, "--config", str(cfg), "sources", "enable", "claude-code")
     log = project / "a.jsonl"
     _lines(log, _turn("u1", "first message about lunch", "Soup.", _iso(120)))
-    # A long run holds the vector maker's lock the whole time.
     held, release = threading.Event(), threading.Event()
 
     def embedding_run():
@@ -115,7 +111,7 @@ def test_new_lines_are_searchable_while_another_run_makes_vectors(tmp_path, monk
     try:
         _lines(log, _turn("u2", "the parcel tracking number is ZX991", "Noted.", _iso(5)), mode="a")
         started = time.monotonic()
-        code, _ = _run(capsys, "--config", str(cfg), "index", "-q")   # a full run: reads, then finds vectors busy
+        code, _ = _run(capsys, "--config", str(cfg), "index", "-q")
         assert code == 0 and time.monotonic() - started < 10
         code, out = _run(capsys, "--config", str(cfg), "search", "ZX991", "--words-only", "--json")
         doc = json.loads(out)
@@ -139,12 +135,9 @@ def test_recall_sees_another_session_from_minutes_ago(tmp_path, monkeypatch, cap
     assert "Said minutes ago in another session" in context and "blue sofa" in context
     assert "not what is true" in context
     assert "unrelated earlier chat" not in context
-    # Nothing in common, nothing recalled: how a prompt is phrased decides nothing.
     code, out = _run(capsys, "--config", str(cfg), "recall", "--session", "sess-b", "order the one from just now")
-    # Only the index's own state: its vectors were never made (`--no-embed`).
     assert out == ("rummage: Index incomplete, paused (nothing is making the missing vectors now): 0 of 2 passages "
                    "have vectors; the others match only by their words.\n")
-    # As a match or in the recent part, never twice (a new session: sess-b was shown it already):
     code, out = _run(capsys, "--config", str(cfg), "recall", "--session", "sess-d", "--json", "what about the sofa")
     doc = json.loads(out)
     refs = [r["ref"] for r in doc["results"] + doc["recent"]]
@@ -215,7 +208,7 @@ def test_opening_a_result_after_a_search_ranks_it_higher_next_time(tmp_path, cap
     assert json.loads(out)["results"][0]["id"] == picked["id"]
     _run(capsys, "--config", str(cfg), "search", "something else entirely", "--words-only", "--json")
     code, out = _run(capsys, "--config", str(cfg), "search", "boiler warranty", "--words-only", "--json")
-    assert json.loads(out)["results"][0]["id"] == picked["id"]   # remembered, not only the last search
+    assert json.loads(out)["results"][0]["id"] == picked["id"]
 
 
 def test_reply_notice_and_quote_are_context_not_the_persons_words():
@@ -240,7 +233,7 @@ def test_reply_notice_and_quote_are_context_not_the_persons_words():
     item = turn_item("chats", "dsh", Turn("s1", "m3", 1_700_000_000, "Alex", pointer), "Robin")
     assert turn_segments(item, 1000)[1].text == "Alex: 不用经常演练吧" and "s-9" in item.info["context"]
     same_words = turn_item("chats", "dsh", Turn("s1", "m3", 1_700_000_000, "Alex", "不用经常演练吧"), "Robin")
-    assert same_words.fingerprint != item.fingerprint   # a changed quote reads the turn again
+    assert same_words.fingerprint != item.fingerprint
 
 
 def test_a_reply_is_found_by_the_message_it_quotes_and_by_its_own_words(tmp_path, monkeypatch, capsys):

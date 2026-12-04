@@ -1,12 +1,3 @@
-"""OpenCode sessions in its SQLite database (`opencode.db` in OpenCode's data folder, `~/.local/share/opencode` or
-`$XDG_DATA_HOME/opencode`), opened read-only.
-
-OpenCode 2 keeps sessions in `session_v2` and their messages in `session_message` (`type` and a JSON `data`); a
-`user` message's text is `data.text`, an `assistant` message's visible text is its `text` parts (in
-`session_part`, or in `data.content` in databases from before that table). Reasoning, tool parts and the
-synthetic, system and switch messages are skipped, as are subagent sessions (those with a parent).
-"""
-
 from __future__ import annotations
 
 import json

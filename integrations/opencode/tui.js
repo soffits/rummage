@@ -1,11 +1,3 @@
-// OpenCode TUI part of the rummage plugin: shows rummage's index state in the footer while it is building, paused
-// or broken (or memory is paused), toasts when indexing starts, finishes or fails, a one-time note on what the plugin
-// does, and /rummage-pause and /rummage-resume.
-//
-// All state comes from `rummage status --line --json`, which reads one small progress file. Between runs this part
-// only checks that file's modification time, so an idle index costs a stat every few seconds. Written as plain JS
-// (no JSX): OpenCode does not transpile JSX in packages installed under node_modules.
-
 import { execFile } from "node:child_process"
 import { stat } from "node:fs/promises"
 import { createElement, effect, insert, setProp } from "@opentui/solid"
@@ -33,7 +25,6 @@ function run(command, args, timeout, input) {
 export default {
   id: "rummage.tui",
   setup(context) {
-    // The TUI may set a plugin up again while an older instance lives; only the newest one polls and renders.
     globalThis[KEY]?.()
     const options = context.options ?? {}
     const command = options.command ?? "rummage"
@@ -108,7 +99,6 @@ export default {
       return route.type === "session" ? route.sessionID : undefined
     }
 
-    // The same words as Claude Code's /rummage:pause: recall|index|all, a time like 2h, here, session, private.
     async function pauseCommand(verb, input) {
       const event = { command_args: String(input ?? ""), cwd: directory(), session_id: sessionID() }
       const result = await run(command, [verb, "--hook"], 10000, JSON.stringify(event))

@@ -41,8 +41,6 @@ def test_worth_recalling():
 
 
 def test_meaning_text_fits_a_hooks_embedding_time():
-    # Embedding time grows with the tokens: a CJK character is about 0.8 of a token and a Latin one 0.3, so the same
-    # time holds fewer of them.
     from rummage.recall import meaning_text
     cjk = meaning_text("租约能不能养猫" * 400, None)
     latin = meaning_text("can I keep a cat " * 400, None)
@@ -73,7 +71,6 @@ def test_recall_hook_reply_and_silence(tmp_path, capsys, monkeypatch):
 
 
 class _TopicModel:
-    """Vectors by topic: passages and queries about mattresses share one direction, everything else is spread out."""
 
     def __init__(self):
         import numpy as np
@@ -132,31 +129,27 @@ def _hit(z, words, n=0):
 
 
 def test_weak_meaning_matches_need_shared_words():
-    """Replayed recall blocks: unrelated passages sat just above the gate sharing few words."""
     hits = [_hit(3.2, 0.1, 1), _hit(3.2, 0.4, 2), _hit(3.6, 0.0, 3), _hit(2.9, 0.75, 4), _hit(1.0, 0.0, 5)]
     kept = lambda **k: [h.id for h in pick(hits, 3.0, 0.67, 10, 10_000, False, **k)]
     assert kept() == ["#2", "#3", "#4"]
-    # a prompt that leans on the turn before has too few words of its own to match by them alone
     assert kept(words_alone=False) == ["#2", "#3"]
-    # an item recall keeps showing to other sessions is a hub: only its words can bring it in
     assert kept(hubs={"#2", "#3", "#4"}) == ["#4"]
 
 
 def test_recall_log_remembers_per_session_and_finds_hubs(tmp_path, monkeypatch):
     from rummage import recall_log as L
     now = 1_000_000.0
-    L.add(tmp_path, None, ["#x"], now)                      # no session: nothing to remember it for
+    L.add(tmp_path, None, ["#x"], now)
     assert not (tmp_path / L.FILE).exists()
     L.add(tmp_path, "s1", ["#a", "#b"], now - (L.SEEN_HOURS + 1) * 3600)
     L.add(tmp_path, "s1", ["#c"], now - 60)
     L.add(tmp_path, "s2", ["#a"], now - 60)
     L.add(tmp_path, "s3", ["#a"], now - 60)
-    L.add(tmp_path, "s4", ["#a"], now - (L.KEEP_HOURS + 1) * 3600)   # too old to count
+    L.add(tmp_path, "s4", ["#a"], now - (L.KEEP_HOURS + 1) * 3600)
     entries = L.load(tmp_path, now)
     assert L.seen(entries, "s1", now) == {"#c"} and L.seen(entries, None, now) == set()
-    assert L.hubs(entries, "s9") == {"#a"}                  # shown to s1, s2 and s3
-    assert L.hubs(entries, "s3") == set()                   # its own showings don't count
-    # the file is pruned of old lines once it grows
+    assert L.hubs(entries, "s9") == {"#a"}
+    assert L.hubs(entries, "s3") == set()
     monkeypatch.setattr(L, "PRUNE_BYTES", 10)
     L.add(tmp_path, "s5", ["#d"], now)
     assert "s4" not in (tmp_path / L.FILE).read_text() and len(L.load(tmp_path, now)) == 5
@@ -178,7 +171,6 @@ def test_recent_turns_need_a_good_part_of_the_prompts_words(tmp_path):
     store.commit()
     store.close()
     found = recent_turns(C.load(cfg), "can you order the sofa we picked from the blue store", ["s1"], 45, 5, set())
-    # one word in five in common ("order") is not the same subject
     assert [r["ref"] for r in found] == ["chats:o#1"]
 
 
@@ -193,7 +185,7 @@ def test_recall_doesnt_show_a_session_the_same_item_again(tmp_path, capsys, monk
         return (reply.get("hookSpecificOutput") or {}).get("additionalContext", "")
 
     assert "lease.md" in hook("s1")
-    assert "lease.md" not in hook("s1")       # s1 has it in front of it already
+    assert "lease.md" not in hook("s1")
     assert "lease.md" in hook("s2")
 
 
@@ -216,7 +208,6 @@ def test_short_follow_up_is_searched_with_the_turn_before(tmp_path, capsys, monk
     store = Store(tmp_path / "data" / "index.db")
     index_all(store, build("notes", {"type": "markdown", "root": str(notes)}, tmp_path), model,
               lambda *a: None, print)
-    # this session's last turn, read by a chat source minutes ago
     turn = Item("chats", "s1:7", "chat", "Alex, today", "chats:s1#7", time.time() - 120, "f", {"session": "s1"})
     store.put(turn, [Segment("text", "Alex: what did we buy for the bedroom? Assistant: a king mattress, in August. "
                                      "Want the receipt?")])
@@ -231,24 +222,21 @@ def test_short_follow_up_is_searched_with_the_turn_before(tmp_path, capsys, monk
         out = capsys.readouterr().out
         return json.loads(out) if out else {}
 
-    assert "mattress.md" not in str(recall("yes, the receipt please"))   # alone it means nothing here
+    assert "mattress.md" not in str(recall("yes, the receipt please"))
     doc = recall("yes, the receipt please", "--session", "s1")
     assert doc["context"] == "previous turn" and doc["results"][0]["ref"] == "mattress.md"
     assert all(r["id"] != "#" + __import__("rummage.store").store.item_id("chats", "s1:7") for r in doc["results"])
     doc = recall("and the other one?", "--context", "We were talking about the mattress.")
     assert doc["context"] == "given" and doc["results"][0]["ref"] == "mattress.md"
 
-    # Embedding time grows with the text and a hook has a few seconds on a busy machine: a long turn before a
-    # follow-up gives only its end, where the reply asks what the prompt answers.
     reply = "Assistant: " + "the errands list, the weather and more errands. " * 60 + "Want the mattress receipt?"
     doc = recall("yes, the receipt please", "--context", reply)
     assert embedded[-1] == reply[-CONTEXT_BYTES:] + "\nyes, the receipt please"
     assert doc["results"][0]["ref"] == "mattress.md"
-    # A long prompt gives its start and end: a question after a pasted log still finds its answer.
     paste = "Here is the log. " + "errands and weather again. " * 200 + "Which mattress did we buy?"
     doc = recall(paste)
     assert len(embedded[-1].encode()) <= MEANING_BYTES + 5 and embedded[-1].endswith("Which mattress did we buy?")
     assert doc["results"][0]["ref"] == "mattress.md"
 
     before, own = session_context(C.load(cfg), "s1", "Want the receipt?", 45)
-    assert before is None and len(own) == 1      # a turn that holds the prompt itself is not the turn before
+    assert before is None and len(own) == 1

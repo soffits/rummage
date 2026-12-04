@@ -40,7 +40,7 @@ def test_export_import_round_trip_gives_identical_results(tmp_path, capsys):
     cfg_b.write_text(f"data_dir = '{tmp_path / 'b'}'\n", encoding="utf-8")
     assert main(["--config", str(cfg_a), "export", str(tmp_path / "out")]) == 0
     assert main(["--config", str(cfg_b), "import", str(tmp_path / "out")]) == 0
-    assert main(["--config", str(cfg_b), "import", str(tmp_path / "out")]) == 1   # not into a full index
+    assert main(["--config", str(cfg_b), "import", str(tmp_path / "out")]) == 1
     capsys.readouterr()
 
     query = model.texts(["Note 5 is about topic 1"])[0]
@@ -53,4 +53,4 @@ def test_export_import_round_trip_gives_identical_results(tmp_path, capsys):
         results[-1].append((store.pending_count(), store.states(), store.item_count(), len(store.opened_rows())))
         store.close()
     assert results[0] == results[1]
-    assert results[0][-1][0] >= 1   # the pending vector came along
+    assert results[0][-1][0] >= 1

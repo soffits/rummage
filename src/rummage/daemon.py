@@ -1,23 +1,3 @@
-"""A per-user query daemon: keeps the text model loaded behind a Unix socket in the data directory, so a search
-costs milliseconds instead of a model load. `rummage search` uses it when it answers; when none runs, a search
-starts one in the background (`[daemon] idle_minutes`, exiting after that long unused) and uses it as soon as the
-model is loaded, so only the first search of a while pays for the load and memory is given back when idle.
-
-One daemon per data directory: it holds the `daemon` lock while it runs, so a second one started meanwhile exits.
-
-Protocol: one JSON line per request, `{"embed": "<query>", "model": "<version>"}`, answered by `{"vector": [...]}`
-or `{"error": "..."}`. The daemon embeds with the model the request names (the index's), loading another when a
-model switch changes it. With `"scores": true` the reply also carries the query's
-cosine with every vector of that model (`segments` and `scores`, base64 of int64 ids and float32 values): the daemon
-keeps the vectors in memory, read again at most once a minute while the index changes, so a search doesn't read them
-from the index file each time, which takes seconds when the file has dropped out of the page cache. Vectors made
-since the last read are missing from those scores for up to a minute; keyword search still finds their passages.
-`{"picture": "<base64 PNG>", "model": "<version>"}` asks for a picture's vector instead (with `"scores": true` it
-carries the scores too): the daemon embeds it with a second llama-server that has the image encoder, started on the
-first picture and kept while the daemon runs, so text queries never wait for a picture. The answer is kept by the
-picture's hash, so a client that gave up and asks again finds it ready. The socket is created with owner-only permissions, in the data directory (or /tmp when that path is too long).
-"""
-
 from __future__ import annotations
 
 import base64
@@ -43,8 +23,6 @@ SOCKET_NAME = "query.sock"
 
 
 def socket_path(data_dir: Path) -> Path:
-    """`<data_dir>/query.sock`, or a short per-user name in /tmp when that path is too long for a Unix socket
-    (about 100 bytes on macOS and Linux)."""
     path = data_dir / SOCKET_NAME
     if len(str(path).encode()) <= 100:
         return path
@@ -54,22 +32,15 @@ def socket_path(data_dir: Path) -> Path:
 
 
 def query_vector(data_dir: Path, text: str, version: str | None, timeout: float = 10.0) -> np.ndarray | None:
-    """The query vector of model `version` from a running daemon, or None when there is none (or it fails)."""
     reply = _ask(data_dir, {"embed": text, "model": version}, timeout)
     return np.array(reply["vector"], np.float32) if reply and "vector" in reply else None
 
 
 def query_scores(data_dir: Path, text: str, version: str | None, timeout: float = 10.0):
-    """`(vector, scored)` from a running daemon: the query vector of model `version`, and `(segment ids, scores)`,
-    its cosine with every vector the daemon holds (None when the daemon has none to give); None when there is no
-    daemon or it fails."""
     return _scored(_ask(data_dir, {"embed": text, "model": version, "scores": True}, timeout))
 
 
 def query_picture_scores(data_dir: Path, png: bytes, version: str | None, timeout: float):
-    """`query_scores` for a picture (PNG bytes, sized by `extract.query_picture`), from a running daemon: the
-    picture's vector and its cosine with every vector the daemon holds, None when there is no daemon, it can't
-    embed pictures, or it takes longer than `timeout` (it goes on and keeps the vector for the next ask)."""
     reply = _ask(data_dir, {"picture": base64.b64encode(png).decode(), "model": version, "scores": True}, timeout)
     return _scored(reply)
 
@@ -102,13 +73,10 @@ def _ask(data_dir: Path, request: dict, timeout: float) -> dict | None:
         return None
 
 
-REFRESH_SECONDS = 60   # the vectors in memory are read again at most this often while the index changes
+REFRESH_SECONDS = 60
 
 
 class Snapshots:
-    """Each model's vectors in memory, by segment id. A request finds out with SQLite's `data_version` whether the
-    index changed; a changed snapshot older than REFRESH_SECONDS is read again in the background while requests go
-    on with the old one."""
 
     def __init__(self, index_path: Path):
         import sqlite3
@@ -116,7 +84,7 @@ class Snapshots:
         self.index_path = index_path
         self.db = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True, check_same_thread=False)
         self.lock = threading.Lock()
-        self.held: dict[str, tuple[np.ndarray, np.ndarray, int, float]] = {}   # ids, matrix, data_version, read at
+        self.held: dict[str, tuple[np.ndarray, np.ndarray, int, float]] = {}
         self.reading: set[str] = set()
 
     def _version(self) -> int:
@@ -160,13 +128,10 @@ class Snapshots:
 
 
 def running(data_dir: Path) -> bool:
-    """Whether a daemon holds this data directory's daemon lock (it may still be loading the model)."""
     return held(data_dir, "daemon")
 
 
 def ensure(config: Path, data_dir: Path, idle_minutes: float, log: Path) -> subprocess.Popen | bool:
-    """Starts a daemon in the background that exits after `idle_minutes` unused, unless one runs already. The
-    started process, True when one was running, False when none can run here (no Unix sockets)."""
     if not hasattr(socket, "AF_UNIX"):
         return False
     if running(data_dir):
@@ -180,8 +145,6 @@ def ensure(config: Path, data_dir: Path, idle_minutes: float, log: Path) -> subp
 
 def wait_vector(data_dir: Path, text: str, version: str | None, seconds: float,
                 process: subprocess.Popen | None = None):
-    """The query vector from a daemon that is starting, once it answers; None after `seconds`, or as soon as the
-    process we started has exited."""
     give_up = time.monotonic() + seconds
     while time.monotonic() < give_up:
         if socket_path(data_dir).exists():

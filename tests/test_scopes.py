@@ -25,7 +25,6 @@ def _git(folder, *args):
 
 
 def _repo(path):
-    """A small mixed repository: code, a note, a binary, an ignored file and files that hold keys."""
     path.mkdir(parents=True)
     _git(path, "init", "-q")
     (path / "src").mkdir()
@@ -102,7 +101,6 @@ def test_ensure_switches_on_the_calling_harness_history_only(tmp_path, monkeypat
 
 
 def _scoped_index(tmp_path):
-    """A vault the assistant home sees, a project with its own files, and chats held in each place."""
     home, vault, project = tmp_path / "home", tmp_path / "home" / "vault", tmp_path / "code" / "app"
     vault.mkdir(parents=True)
     project.mkdir(parents=True)
@@ -146,7 +144,7 @@ def test_scope_follows_the_folder_a_query_runs_in(tmp_path, capsys):
     assert seen == ["app:README.md", "chats:s1:1"]
     assert doc["scope"]["kind"] == "project" and any(a["intent"] == "widen_scope" for a in doc["next_actions"])
     seen, doc = _seen(capsys, cfg, home)
-    assert seen == ["chats:s1:1", "chats:s2:1", "vault:food.md"]      # everything but another folder's own files
+    assert seen == ["chats:s1:1", "chats:s2:1", "vault:food.md"]
     assert doc["scope"]["name"] == "assistant" and doc["scope"]["hidden_sources"] == ["app"]
     seen, _ = _seen(capsys, cfg, tmp_path / "elsewhere")
     assert seen == ["chats:s1:1", "chats:s2:1", "vault:food.md"]
@@ -188,7 +186,6 @@ def test_paused_recall_gives_no_leads_and_says_until_when(tmp_path, capsys, monk
     elsewhere = _hook(monkeypatch, capsys, cfg, {**event, "cwd": str(home)}, "recall", "--hook")
     assert "paused" not in elsewhere["rummage"]
     _hook(monkeypatch, capsys, cfg, {"command_args": "recall here", "cwd": str(project)}, "resume", "--hook")
-    # s9 was shown the note before the pause; a new session gets it again
     assert "hookSpecificOutput" in _hook(monkeypatch, capsys, cfg, {**event, "session_id": "s10"}, "recall", "--hook")
 
 
@@ -200,7 +197,6 @@ def test_pauses_run_out_by_themselves(tmp_path):
 
 
 class _Chats:
-    """A chat source whose turns arrive over time: `turns` is what its log holds now."""
     name = "chats"
     media = False
 
@@ -242,21 +238,21 @@ def test_deferred_pause_catches_up_and_private_pause_keeps_nothing(tmp_path):
     chats.turns = [_turn(1, now - 100)]
     _run(store, chats, cfg)
 
-    memory.pause(cfg.data_dir, "index", None, None, "s1", False)          # deferred, one session
+    memory.pause(cfg.data_dir, "index", None, None, "s1", False)
     chats.turns += [_turn(2, now), _turn(3, now, session="s2")]
     counts = _run(store, chats, cfg)
     assert counts["held"] == 1 and _keys(store) == ["s1:1", "s2:3"]
     memory.resume(cfg.data_dir, "index", None, "s1")
     _run(store, chats, cfg)
-    assert _keys(store) == ["s1:1", "s1:2", "s2:3"]                        # caught up after resume
+    assert _keys(store) == ["s1:1", "s1:2", "s2:3"]
 
-    memory.pause(cfg.data_dir, "all", None, None, None, True)              # private: nothing from now on
+    memory.pause(cfg.data_dir, "all", None, None, None, True)
     chats.turns += [_turn(4, time.time() + 1)]
     assert _run(store, chats, cfg)["excluded"] == 1
     memory.resume(cfg.data_dir, "all", None, None)
     chats.turns += [_turn(5, time.time() + 5)]
     _run(store, chats, cfg)
-    assert _keys(store) == ["s1:1", "s1:2", "s1:5", "s2:3"]                # turn 4 never kept
+    assert _keys(store) == ["s1:1", "s1:2", "s1:5", "s2:3"]
     store.close()
 
 
@@ -274,7 +270,7 @@ def test_exclude_drops_what_is_kept_and_removing_the_mark_brings_it_back(tmp_pat
     store = Store(cfg.index_path)
     assert _keys(store) == ["s1:1"]
     _run(store, chats, cfg)
-    assert _keys(store) == ["s1:1"]                                        # stays out on later runs
+    assert _keys(store) == ["s1:1"]
     store.close()
     assert main(["--config", str(cfg_path), "exclude", "--list"]) == 0
     assert mark["id"] in capsys.readouterr().out
@@ -321,5 +317,5 @@ def test_search_from_a_repo_nothing_reads_sees_the_default_scope_and_says_so(tmp
     main(["--config", str(cfg), "search", "lease cat", "--words-only", "--cwd", str(repo)])
     assert "rummage project ensure" in capsys.readouterr().out
 
-    ensure(C.load(cfg), repo, start=False)    # once something reads the repo, it is a scope of its own
+    ensure(C.load(cfg), repo, start=False)
     assert S.resolve(C.load(cfg), repo).kind == "project"

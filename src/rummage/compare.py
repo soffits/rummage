@@ -1,13 +1,3 @@
-"""`rummage models compare`: the current model and a candidate side by side, before switching.
-
-On your own data: probe queries (pieces of sampled passages, `calibrate.probes`) must find their own item among a
-sample of the index's passages, by meaning alone; the share found first, in the top 10, and the mean reciprocal
-rank. It needs no judgements, so it runs on any index, and both models see the same probes and passages.
-
-On a public set (`--public scifact`): BEIR SciFact's test queries with their judged documents and a fixed sample of
-the rest, ranked by meaning alone; nDCG@10, recall@10 and MRR@10.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -39,8 +29,6 @@ def _embed(embedder, texts: list[str], log, label: str) -> np.ndarray:
 
 
 def known_item(matrix: np.ndarray, items: np.ndarray, queries: np.ndarray, targets: list[int]) -> dict:
-    """How well each query finds its target item by cosine: share found first, share in the top 10, and the mean
-    reciprocal rank (0 beyond 10)."""
     ranks = []
     for query, target in zip(queries, targets):
         seen: list[int] = []
@@ -59,8 +47,6 @@ def known_item(matrix: np.ndarray, items: np.ndarray, queries: np.ndarray, targe
 
 def own_data(store: Store, profiles: dict[str, Profile], embedders: dict[str, object], probes: int, passages: int,
              log) -> dict:
-    """Both models on a sample of the index: `passages` passages, the probes' own among them, and `probes` queries.
-    Vectors the index already holds are used as they are; the rest are made now."""
     active = store.model
     own = store.sample_texts(probes, active, seed=0)
     taken = {seg for seg, _, _ in own}
@@ -79,7 +65,6 @@ def own_data(store: Store, profiles: dict[str, Profile], embedders: dict[str, ob
             written = [profile.document_text(*(inputs.get(seg) or (None, texts[seg]))) for seg in missing]
             made = _embed(embedders[name], written, log, f"{name} passages")
             stored |= dict(zip(missing, made))
-            # Kept, so a switch to this model right after doesn't embed them again (dropped by the next run if not).
             for seg, text, vector in zip(missing, written, made):
                 if seg in inputs:
                     store.set_vector(seg, profile.version, vector, inputs[seg], text_hash(text))
@@ -112,7 +97,6 @@ def _scifact(cache: Path) -> tuple[dict, dict, dict]:
 
 
 def public(cache: Path, profiles: dict[str, Profile], embedders: dict[str, object], documents: int, log) -> dict:
-    """Both models on BEIR SciFact's test queries over their judged documents plus a fixed sample of the rest."""
     corpus, queries, judged = _scifact(cache)
     relevant = sorted({d for j in judged.values() for d in j})
     rest = sorted(set(corpus) - set(relevant))

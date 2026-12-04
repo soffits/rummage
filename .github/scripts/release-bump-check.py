@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Fail when a release version bumps less than its commit types require.
-
-Usage: release-bump-check.py [vX.Y.Z]   (defaults to $GITHUB_REF_NAME; run it before tagging too)
-Compares against the highest plain X.Y.Z tag below the new version, reading commits up to HEAD.
-Below 1.0: feat or breaking -> minor, fix/perf -> patch. From 1.0: breaking -> major, feat -> minor, fix/perf -> patch.
-"""
 import os
 import re
 import subprocess

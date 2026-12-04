@@ -1,6 +1,3 @@
-"""Every source of files reads a file the same way (`documents.py`): text of any extension, notebooks, the older Office
-formats, iWork, pictures and scanned pages with the text OCR finds in them; a file left with only its name says why."""
-
 import io
 import json
 import zipfile
@@ -83,7 +80,6 @@ def test_encrypted_office_files_are_kept_by_name_saying_why(tmp_path, name):
 
 
 def _proto(*fields) -> bytes:
-    """A protobuf message from (number, value) pairs: ints as varints, bytes and messages as length-delimited."""
     def varint(n):
         out = bytearray()
         while True:
@@ -102,7 +98,6 @@ def _proto(*fields) -> bytes:
 
 
 def _iwa(*messages) -> bytes:
-    """An .iwa file: archives (an ArchiveInfo listing one message, then the message) in one Snappy chunk of literals."""
     stream = b""
     for kind, payload in messages:
         info = _proto((1, 1), (2, _proto((1, kind), (3, len(payload)))))
@@ -132,7 +127,6 @@ def test_iwork_text_from_storages_and_tables(tmp_path):
 
 
 def test_a_file_is_read_by_its_content_when_that_isnt_its_extensions_format(tmp_path):
-    # A Keynote deck and a key file share `.key`; Word saves RTF as `.doc`; a broken `.docx` is no zip.
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("Index/Document.iwa", _iwa((2001, _proto((1, 0), (3, "Process creation in the NT kernel")))))
@@ -143,7 +137,7 @@ def test_a_file_is_read_by_its_content_when_that_isnt_its_extensions_format(tmp_
     assert item.info["type"] == "rtf" and _text(segs) == "Dear landlord, the heater is broken."
     item, segs = _read(tmp_path, "broken.docx", bytes(range(256)) * 4)
     assert item.info["unread"] == "damaged"
-    word = io.BytesIO()   # a .docx saved under the old name
+    word = io.BytesIO()
     with zipfile.ZipFile(word, "w") as z:
         z.writestr("word/document.xml", "<w:document xmlns:w='w'><w:body><w:p><w:r><w:t>Internship appraisal</w:t></w:r></w:p></w:body></w:document>")
     item, segs = _read(tmp_path, "appraisal.doc", word.getvalue())
@@ -154,10 +148,8 @@ def test_a_file_is_read_by_its_content_when_that_isnt_its_extensions_format(tmp_
 
 
 def test_snappy_copies():
-    # "abcd" as a literal, then a 1-byte-offset copy of 8 bytes at offset 4: "abcdabcdabcd"
     block = bytes([12, 3 << 2]) + b"abcd" + bytes([((8 - 4) << 2) | 1, 4])
     assert iwork.snappy(block) == b"abcdabcdabcd"
-    # an overlapping copy repeats the last byte
     assert iwork.snappy(bytes([6, 0]) + b"x" + bytes([(1 << 2) | 1, 1])) == b"xxxxxx"
 
 
@@ -167,7 +159,6 @@ def test_pictures_get_an_image_vector_and_the_text_in_them(tmp_path, fake_ocr):
     item, segs = _read(tmp_path, "scan.png", X.png(np.full((40, 60, 3), 255, np.uint8)))
     assert [s.kind for s in segs] == ["name", "image", "text"]
     assert "房屋租赁合同" in segs[2].text and segs[2].loc == "picture" and item.info["ocr"] == 1
-    # Read again (a reload, a second pass): the text comes from the cache.
     FilesSource("docs", {"root": str(tmp_path / "docs")}, tmp_path / "data").load(item)
     assert fake_ocr.calls == 1
 
@@ -234,9 +225,8 @@ def test_a_new_reader_reads_each_file_again_once_and_failures_dont_restart_it(tm
     run = lambda: index_all(store, src, FakeEmbedders(), lambda *a: None, lambda *a: None)
     first = run()
     assert first["added"] == 6 and first["failed"] == 1
-    again = run()   # the failed file is tried again; the files already read are not
+    again = run()
     assert again["added"] == 0 and again["updated"] == 0 and again["failed"] == 1
-    # a newer reader of one family reads only that family's files again
     for family, read_again in (("text", 3), ("markdown", 1), ("records", 2), ("image", 0)):
         monkeypatch.setitem(D.READERS, family, D.READERS[family] + 1)
         assert run()["updated"] == read_again, family
@@ -258,7 +248,6 @@ def test_unread_reasons_have_labels():
 
 
 def test_ffmpeg_reads_pictures_that_need_to_seek(tmp_path):
-    # TIFF (like HEIC) can't be read by ffmpeg from a pipe, so the bytes go through a file.
     import shutil
     import subprocess
 

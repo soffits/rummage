@@ -1,6 +1,3 @@
-"""Outgoing HTTP: every request rummage makes to another machine names itself the same way. Some servers and
-the proxies in front of them refuse Python's default User-Agent."""
-
 from __future__ import annotations
 
 import urllib.request

@@ -63,7 +63,6 @@ def test_sheet_rows_and_slide_notes():
 
 
 def _pdf(pages: list[str]) -> bytes:
-    """A PDF whose pages carry these texts (an empty one is a page with no text layer, like a scan)."""
     objs = [b"<< /Type /Catalog /Pages 2 0 R >>", None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     kids = []
     for text in pages:
@@ -87,7 +86,7 @@ def test_pdf_pages_point_at_their_page_and_scans_say_what_they_need(tmp_path, mo
     (tmp_path / "lease.pdf").write_bytes(_pdf([long, ""]))
     src = FilesSource("f", {"root": str(tmp_path)}, tmp_path)
     item = src.plan({}, {}).upserts[0]
-    monkeypatch.setitem(__import__("sys").modules, "pypdfium2", None)   # the pdf-scans extra isn't installed
+    monkeypatch.setitem(__import__("sys").modules, "pypdfium2", None)
     segments = src.load(item)
     assert [s.loc for s in segments if s.kind == "text"] == ["page 1"] and item.info["pages"] == 2
     assert not [s for s in segments if s.kind == "image"]
@@ -104,7 +103,7 @@ def test_key_files_are_never_read(tmp_path):
     (tmp_path / "notes.txt").write_text("hello\n-----BEGIN OPENSSH PRIVATE KEY-----\n" + "b3BlbnNzaC1rZXk" * 6 + "\n")
     (tmp_path / "plan.txt").write_text("the plan")
     (tmp_path / "credentials.json").write_text("{}")
-    (tmp_path / "secrets.py").write_text('KEY = r"-----BEGIN [A-Z ]*PRIVATE KEY-----"')   # code about keys is read
+    (tmp_path / "secrets.py").write_text('KEY = r"-----BEGIN [A-Z ]*PRIVATE KEY-----"')
     (tmp_path / "secret-santa.md").write_text("Gift ideas for the office secret santa.")
     src = FilesSource("f", {"root": str(tmp_path), "exclude": []}, tmp_path)
     plan = src.plan({}, {})
@@ -128,7 +127,6 @@ def test_frame_size_fills_the_budget_like_the_reference():
 
 
 class _Recording(Source):
-    """One item with `windows` sound windows read lazily, counting reads."""
 
     def __init__(self, windows: int):
         self.name, self.windows, self.reads = "rec", windows, 0
@@ -171,7 +169,7 @@ def test_long_recordings_are_embedded_a_step_at_a_time_and_reused(tmp_path):
 
     model.media_calls = 0
     index_all(store, source, model, lambda *a: None, print, reload=True)
-    assert model.media_calls == 0       # read again: every window's vector is reused, nothing is decoded
+    assert model.media_calls == 0
     store.close()
 
 
@@ -195,7 +193,6 @@ def test_sound_windows_and_one_frame_per_shot(tmp_path):
                     "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", str(audio)], check=True)
     windows, length = M.sound_windows(str(audio), ffmpeg)
     assert round(length) == 55
-    # 0-30 and 25-55 hold sound; the window at 50 would only repeat the overlap
     assert [(w.start, round(w.end)) for w in windows] == [(0.0, 30), (25.0, 55)]
     assert M.sound(str(audio), ffmpeg, windows[0])[:4] == b"RIFF"
 

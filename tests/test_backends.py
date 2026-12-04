@@ -8,7 +8,6 @@ from rummage import runtime as R
 
 
 class _Timed:
-    """A stand-in embedder: `delay` per sample batch, vectors off the reference by `skew`."""
 
     calls: list[str] = []
 
@@ -102,4 +101,4 @@ def test_the_fastest_agreeing_gpu_is_pinned(tmp_path, monkeypatch):
     assert record["device"] == "Vulkan1" and rt.device == "Vulkan1" and "RTX 5080" in record["reason"]
     record = B.choose(rt, PROFILE, 2, log=lambda *a: None, open_embedder=_Timed(
         {"cpu": 0.5, "Vulkan0": 0.1, "Vulkan1": 0.02}, {"cpu": 0.0, "Vulkan0": 0.0, "Vulkan1": 0.3}))
-    assert record["device"] == "Vulkan0"     # the faster one makes other vectors
+    assert record["device"] == "Vulkan0"

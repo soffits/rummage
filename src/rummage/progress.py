@@ -1,30 +1,3 @@
-"""How far indexing has got, in one small file that runs write and anyone can read cheaply.
-
-`progress.json` in the data directory has one part per kind of run: `read` (reading sources into keyword search,
-under the index lock) and `embed` (making vectors, under the embed lock). Each run rewrites only its own part, at
-most once a second, with its process id and a heartbeat, so a reader can tell a run that is going from one that
-died. Readers (status bars, prompt hooks, search output) never scan the index for this.
-
-`state()` turns the file into one summary, the `index` object of `rummage status --line --json` and of recall's
-hook reply:
-
-    state        complete | building | paused | stopped | error
-    line         a short status-bar segment, "" when complete
-    note         one sentence for an agent, "" when complete
-    items        {done, total} read into keyword search by a running read, else null
-    vectors      {done, total} passages with a vector of the model searches use, else null
-    eta_seconds  time left at the recent rates: for the items still to read (a read's pace over its last half hour,
-                 the time since its last item included, across a restart) and for the vectors, whichever takes longer; null (shown as
-                 unknown) until a read has a pace
-    paused       why work stopped with some left, else null
-    error        what failed, else null
-    updated      when a run last wrote, else null
-    file         the progress file
-
-A model switch builds the new model's vectors while searches use the old ones, so for agents the index stays
-complete; people see the switch in `line` and in `rummage status --watch`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -34,17 +7,15 @@ from pathlib import Path
 
 SCHEMA = "rummage.progress.v1"
 FILE = "progress.json"
-WRITE_EVERY = 1.0          # seconds between heartbeats of one run
-STALE_SECONDS = 600        # a running part without a heartbeat for this long counts as stalled
-RATE_WINDOW = 300          # seconds of samples behind a rate
-# Items differ far more than passages (a cached picture takes a second, a long scan many minutes), so a read's pace
-# looks back further, counts the time since its last item, and gives no guess before it has seen enough.
+WRITE_EVERY = 1.0
+STALE_SECONDS = 600
+RATE_WINDOW = 300
 READ_WINDOW = 1800
-READ_SETTLE = 300          # seconds of reading before a pace counts
-READ_LEAST = 20            # items read before a pace counts
-PACE_STEP = 30             # seconds between the samples a run writes down
-LINE_REASON = 48           # characters of a reason shown in `line`
-QUIET_READ = 5             # seconds a read may check folders before it shows
+READ_SETTLE = 300
+READ_LEAST = 20
+PACE_STEP = 30
+LINE_REASON = 48
+QUIET_READ = 5
 
 
 def path(data_dir: Path) -> Path:
@@ -60,8 +31,6 @@ def load(data_dir: Path) -> dict:
 
 
 def _write(data_dir: Path, part: str, value: dict, attempts: int) -> bool:
-    """Replaces one part of the file, keeping the others. A reader holding the file open on Windows makes the
-    replace fail for a moment; the next heartbeat writes again."""
     target = path(data_dir)
     for attempt in range(attempts):
         doc = load(data_dir)
@@ -84,8 +53,6 @@ def _write(data_dir: Path, part: str, value: dict, attempts: int) -> bool:
 
 
 def _carried(previous: dict | None, now: float) -> list[tuple[float, int]]:
-    """The pace samples of the read run before this one, when it was alive within the READ_WINDOW, counted back from
-    this run's zero: a restart (a config change, a new install) then doesn't throw away what the items took."""
     previous = previous or {}
     samples = previous.get("pace") or []
     if not samples or now - (previous.get("updated") or 0) > READ_WINDOW:
@@ -95,8 +62,6 @@ def _carried(previous: dict | None, now: float) -> list[tuple[float, int]]:
 
 
 class Run:
-    """The part of one run: `read` or `embed`. Calls are cheap; the file is written at most every WRITE_EVERY
-    seconds unless `force`d."""
 
     def __init__(self, data_dir: Path, part: str, **fields):
         self.data_dir = Path(data_dir)
@@ -118,7 +83,7 @@ class Run:
 
     def source(self, name: str, **fields) -> None:
         self.value["sources"].setdefault(name, {}).update(fields)
-        if "done" in fields:   # a read's pace: items read per second, over all its sources
+        if "done" in fields:
             self.sample(sum(int(s.get("done") or 0) for s in self.value["sources"].values()), READ_WINDOW)
         self.save(force="phase" in fields)
 
@@ -127,10 +92,6 @@ class Run:
         self.save(force)
 
     def sample(self, done: int, window: float = RATE_WINDOW) -> float | None:
-        """Records `done` (a growing count) and returns the rate per second over the last `window` seconds. The
-        newest sample older than that stays as the window's start, so a pause between samples doesn't empty it.
-        The samples go in the file too (`pace`, one per PACE_STEP seconds), so a reader can slide the window to
-        its own time, which counts the time since the last sample."""
         now = time.time()
         old = [s for s in self.samples if now - s[0] > window]
         self.samples = old[-1:] + [s for s in self.samples if now - s[0] <= window] + [(now, done)]
@@ -145,8 +106,6 @@ class Run:
         return rate
 
     def vectors(self, by_source: dict[str, tuple[int, int]], made_so_far: int = 0) -> None:
-        """A count of passages per source: (still without a vector of the active model, all). `made_so_far`: the
-        run's own count of vectors made, so readers can take off what was made since this count."""
         self.value["vectors"] = {name: {"left": left, "total": total} for name, (left, total) in by_source.items()}
         self.value["vectors_at"] = time.time()
         self.value["made_at_count"] = made_so_far
@@ -166,9 +125,9 @@ def alive(pid: int | None) -> bool:
         import ctypes
 
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle = kernel32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))
         if not handle:
-            return ctypes.get_last_error() == 5                   # access denied: it exists
+            return ctypes.get_last_error() == 5
         try:
             code = ctypes.c_ulong()
             return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
@@ -190,9 +149,6 @@ def _running(part: dict | None) -> bool:
 
 
 def _vectors(read: dict, embed: dict, embedding: bool) -> tuple[int, int]:
-    """Passages still without a vector of the active model, and all passages: from the running embed, else from
-    whichever run counted last."""
-    # On a tie (a coarse clock, as on Windows) the embed counted last: it runs after the read.
     parts = [embed] if embedding else sorted((p for p in (read, embed) if p.get("vectors_at")),
                                              key=lambda p: (p["vectors_at"], p is embed), reverse=True)
     for part in parts:
@@ -222,13 +178,9 @@ def _short(text: str) -> str:
 
 
 def _read_pace(read: dict, done: int, now: float) -> float | None:
-    """Items per second over the READ_WINDOW seconds up to `now`, the count at the window's start interpolated
-    between samples; None before the read has run READ_SETTLE seconds and read READ_LEAST items, or when it read
-    nothing in the window."""
     samples = read.get("pace") or []
     if not samples:
         return None
-    # Samples carried over from the run before (their counts are negative) count as reading seen.
     seen = done - min(0, samples[0][1])
     if seen < READ_LEAST or now - min(read.get("started") or now, samples[0][0]) < READ_SETTLE:
         return None
@@ -244,8 +196,6 @@ def _read_pace(read: dict, done: int, now: float) -> float | None:
 
 
 def state(data_dir: Path, pending: int | None = None, now: float | None = None) -> dict:
-    """The index summary described in the module docstring. `pending`: passages still without a vector of the
-    active model, when the caller already counted them; it fills in for a missing or finished embed part."""
     now = time.time() if now is None else now
     doc = load(data_dir)
     read, embed = doc.get("read") or {}, doc.get("embed") or {}
@@ -254,8 +204,6 @@ def state(data_dir: Path, pending: int | None = None, now: float | None = None) 
            "file": str(path(data_dir))}
     reading, embedding = _running(read), _running(embed)
     if reading:
-        # A watcher's quick re-check of unchanged folders isn't news: a read counts once it has items left to read,
-        # or has been walking folders for a while (a first, large pass).
         sources = (read.get("sources") or {}).values()
         left = sum(int(s.get("total") or 0) - int(s.get("done") or 0) for s in sources)
         walking = any(s.get("phase") == "planning" for s in sources) and now - (read.get("started") or now) > QUIET_READ
@@ -285,7 +233,6 @@ def state(data_dir: Path, pending: int | None = None, now: float | None = None) 
         rate = embed.get("per_second") if embedding else None
         out["eta_seconds"] = round(left / rate) if rate else None
     if reading and out["items"]["total"] > out["items"]["done"]:
-        # Items still to read come first, and each adds vectors: without a reading pace there is no honest guess.
         out["eta_seconds"] = max(item_eta, out["eta_seconds"] or 0) if item_eta is not None else None
 
     for part in (read, embed):
@@ -317,18 +264,13 @@ AGENT_FIELDS = ("state", "note", "items", "vectors", "eta_seconds", "paused", "e
 
 
 def agent_view(info: dict) -> dict | None:
-    """The part of a `state` summary an agent's output carries, or None when the index is complete."""
     return {k: info[k] for k in AGENT_FIELDS} if info["state"] != "complete" else None
 
 
-# Passages without vectors that make meaning search miss enough to say so in results.
 VECTORS_SHORT = 0.1
 
 
 def bears_on(info: dict, sources: set[str]) -> bool:
-    """Whether an index that isn't complete changes how results from `sources` read: one of them still has items to
-    read, a tenth or more of the passages have no vectors yet, or the last run stopped or failed. Otherwise a note
-    about the build is noise to an agent that sees it on every prompt."""
     if info["state"] == "complete":
         return False
     if info["state"] in ("stopped", "error") or sources & set(info.get("reading") or ()):
@@ -408,8 +350,6 @@ def _ago(when: float | None, now: float) -> str:
 
 
 def table(data_dir: Path, pending: int | None = None, now: float | None = None) -> list[str]:
-    """`rummage status --watch`: the summary line, then per source what has been read and what has vectors, then
-    each run's pace, pause or error."""
     now = time.time() if now is None else now
     info = state(data_dir, pending, now)
     doc = load(data_dir)
@@ -417,7 +357,6 @@ def table(data_dir: Path, pending: int | None = None, now: float | None = None) 
     newest = max((p for p in (read, embed) if p.get("vectors_at")), key=lambda p: p["vectors_at"], default={})
     counts = (embed if _running(embed) else newest).get("vectors") or {}
     if _running(embed) and embed.get("made_since_count"):
-        # Made since the last count, spread over the sources by what each had left (exact for one source).
         waiting = sum(c["left"] for c in counts.values()) or 1
         share = min(embed["made_since_count"] / waiting, 1.0)
         counts = {name: {**c, "left": round(c["left"] * (1 - share))} for name, c in counts.items()}
@@ -460,8 +399,6 @@ def table(data_dir: Path, pending: int | None = None, now: float | None = None) 
 
 
 def _terminal() -> bool:
-    """Whether stdout is a terminal that understands cursor movement; on Windows this switches on VT processing,
-    which Windows Terminal has and older consoles get from Windows 10 on."""
     import sys
 
     if not sys.stdout.isatty():
@@ -471,16 +408,14 @@ def _terminal() -> bool:
     import ctypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel32.GetStdHandle(-11)                       # STD_OUTPUT_HANDLE
+    handle = kernel32.GetStdHandle(-11)
     mode = ctypes.c_ulong()
     if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
         return False
-    return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))   # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
 
 
 def watch(data_dir: Path, interval: float, out=None) -> int:
-    """Redraws `table` every `interval` seconds until Ctrl+C. In a terminal it redraws in place; otherwise (a pipe,
-    a log, a console without VT) it prints the table again only when it changed."""
     import sys
 
     out = out or sys.stdout

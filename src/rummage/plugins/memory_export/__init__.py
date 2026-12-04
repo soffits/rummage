@@ -1,19 +1,3 @@
-"""Memories exported from another memory system (mem0, Letta, Zep or Graphiti, a chat assistant's memory list),
-read-only, one item per memory, embedded again with rummage's own model.
-
-    [sources.mem0]
-    type = "memory-export"
-    format = "mem0"              # mem0, letta, zep or lines (see formats.py)
-    path = "~/exports/mem0"      # one export file, or a folder of them
-    user = "alex"                # who the memories are about, when the file doesn't say
-    origin = "ChatGPT"           # where they come from, for a `lines` file (the other formats know)
-
-Each memory keeps its text, its time, the user and agent it belongs to and the system it came from (`origin`);
-ids, labels, categories and validity dates the file has go in the item's info. Vectors in the file are not used.
-An item's key is the export file's path under `path` plus the memory's id in it, so a new export written over the
-old file replaces only the memories that changed.
-"""
-
 from __future__ import annotations
 
 import datetime as dt
@@ -71,7 +55,6 @@ class MemoryExportSource(Source):
                 mtime = path.stat().st_mtime
             except (OSError, ValueError) as error:
                 unreadable.append(f"{where}: {error}")
-                # A half-written or broken export keeps what the index has from it until it reads again.
                 self._memories.update({k: None for k in known if k.startswith(where + "#")})
                 continue
             for memory in memories:

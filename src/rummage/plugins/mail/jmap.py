@@ -1,5 +1,3 @@
-"""Reading a JMAP mail account (RFC 8620/8621) read-only: query message ids, fetch blob ids, download raw messages."""
-
 from __future__ import annotations
 
 import base64

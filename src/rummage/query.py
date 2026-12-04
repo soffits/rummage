@@ -1,15 +1,3 @@
-"""The query vector for a search, or why there isn't one. Searches never fail for lack of the model: when the
-index's model isn't configured, its files are missing, `llama-server` won't start or answer in time, or no query
-daemon runs where loading the model isn't allowed, the search goes on by words alone and says why
-(`degraded_reason`).
-
-A query is embedded with the model the index's searches use (`Store.model`), which a model switch changes while
-searches run; the caller passes that version and searches the vectors of the same version.
-
-With no daemon running, a search starts one (`daemon.ensure`) and waits for it instead of loading a second copy of
-the model; where loading isn't allowed (prompt hooks) it starts one for the next query and goes by words now.
-"""
-
 from __future__ import annotations
 
 import collections
@@ -25,7 +13,6 @@ from . import daemon as D
 from . import models as M
 from . import runtime as R
 
-# What makes a search go on by words instead of failing.
 FALLBACK_ERRORS = (R.RuntimeMissing, R.EmbedError, M.UnknownModel, OSError, urllib.error.URLError, TimeoutError,
                    ValueError)
 
@@ -38,7 +25,6 @@ def reason_for(error: BaseException) -> str:
     return f"the model couldn't answer ({type(error).__name__}: {error}); matched by words only"
 
 
-# How long a search waits for the model to load before going on by words (loading takes ~1 s on an idle machine).
 LOAD_SECONDS = 20
 
 
@@ -49,13 +35,11 @@ def profile_for(cfg: C.Config, version: str | None) -> M.Profile:
     return profile
 
 
-Scored = tuple[np.ndarray, np.ndarray]   # segment ids and the query's cosine with each, from the query daemon
+Scored = tuple[np.ndarray, np.ndarray]
 
 
 def meaning_vector(cfg: C.Config, version: str | None, text: str, use_daemon: bool = True, load: bool = True,
                    load_seconds: float = LOAD_SECONDS) -> tuple[np.ndarray | None, str | None, Scored | None]:
-    """`(vector, None, scored)` from model `version`, or `(None, reason, None)` when the search has to go by words.
-    `scored`: the daemon's scores of the vectors it holds, when a daemon answered (else the search reads them)."""
     started: subprocess.Popen | bool = False
     if use_daemon:
         got = D.query_scores(cfg.data_dir, text, version)
@@ -82,12 +66,6 @@ def meaning_vector(cfg: C.Config, version: str | None, text: str, use_daemon: bo
 
 
 class QueryModel:
-    """A query embedder kept loaded by a long-running process (HTTP server, MCP server, daemon), following the
-    index's model: when a switch changes it, the next query loads the new one. It embeds with
-    `Config.query_threads`, which takes the same time whether the machine is idle or busy.
-
-    Pictures go to a second embedder with the image encoders (`picture_vector`), loaded on the first picture, so a
-    text query never waits behind one; the vectors of the last pictures are kept by hash."""
 
     PICTURES_KEPT = 16
 
@@ -121,7 +99,6 @@ class QueryModel:
             return e.query(text)
 
     def picture_vector(self, version: str | None, png: bytes) -> np.ndarray:
-        """The vector of a picture (PNG bytes) with model `version`; an error when the model has no image encoder."""
         key = f"{version}:{hashlib.sha256(png).hexdigest()}"
         with self.picture_lock:
             if key in self.pictures:

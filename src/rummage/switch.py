@@ -1,21 +1,3 @@
-"""Switching embedding models without a gap in search.
-
-The config names the model to use (`[embedder] model`); the index records the model its searches use (`model`).
-When they differ, the index builds the new model's vectors next to the old ones while the old ones keep answering,
-then switches over in one transaction. The switch is a record in the index (`migration`), so it survives restarts
-and kills and goes on from the last committed batch:
-
-    embedding    the new model embeds every passage (pictures and items stored before inputs were kept are read
-                 again by the next reading run); new items get vectors of both models meanwhile
-    calibrating  the new model's thresholds, matched to the old model's on this index (`calibrate.py`)
-    comparing    both models find probe passages of this index (known-item search)
-    ready        everything is in place; it waits here when the new model did worse or `review` asked for it
-    swapped      searches use the new model; the old model's vectors stay until `rummage models prune`, so
-                 `rummage models rollback` can go back at once
-
-`rummage models cancel` drops an unfinished switch and leaves the old model as it was.
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,8 +10,6 @@ from . import models as M
 from .store import Store
 
 PHASES = ("embedding", "calibrating", "comparing", "ready", "swapped")
-# The new model may do this much worse on the known-item probes (mean reciprocal rank) before the switch waits
-# for a person's `rummage models swap`.
 WORSE_BY = 0.02
 PROGRESS_SAMPLES = 30
 
@@ -63,7 +43,6 @@ def set_calibration(store: Store, version: str, cal: M.Calibration, how: str) ->
 
 
 def activate(store: Store, profile: M.Profile) -> None:
-    """Makes `profile` the model searches use in an index that has none yet."""
     store.set_meta("model", profile.version)
     if profile.calibration:
         set_calibration(store, profile.version, profile.calibration, "the profile's own")
@@ -71,9 +50,6 @@ def activate(store: Store, profile: M.Profile) -> None:
 
 
 def reconcile(store: Store, configured: dict, wanted_name: str) -> tuple[M.Profile | None, M.Profile | None]:
-    """Brings the index's record in line with the configured model: activates it in a new index, starts a switch
-    when it differs from the index's model, drops an unfinished switch to a model no longer wanted. Returns the
-    active profile (None when the index's model isn't configured any more) and the one being built."""
     wanted = M.by_name(configured, wanted_name)
     if store.model is None:
         activate(store, wanted)
@@ -91,8 +67,6 @@ def reconcile(store: Store, configured: dict, wanted_name: str) -> tuple[M.Profi
         return active, None
     if building == wanted.version:
         return active, wanted
-    # Only the active model's vectors and the new one's stay; vectors the new model already has (a switch back
-    # before a prune) are reused.
     for version in list(store.models()):
         if version not in (store.model, wanted.version):
             store.drop_vectors(version)
@@ -103,8 +77,6 @@ def reconcile(store: Store, configured: dict, wanted_name: str) -> tuple[M.Profi
 
 
 def work_left(store: Store) -> bool:
-    """Whether an embedding run has something to do: vectors the active model waits for, or a switch that isn't
-    ready yet."""
     rec = record(store)
     return store.pending_count() > 0 or bool(rec and rec["phase"] in ("embedding", "calibrating", "comparing"))
 
@@ -128,8 +100,6 @@ def pause(store: Store, reason: str, error: str | None = None) -> None:
 
 
 def finish(store: Store, configured: dict, query_vectors, log=lambda *a: None) -> str | None:
-    """Takes a switch whose new vectors are complete through calibrating, comparing and the swap. `query_vectors(
-    version, texts)` embeds probe queries with a model (None when it can't). Returns the phase it got to."""
     rec = record(store)
     if not rec or rec["phase"] == "swapped":
         return None
@@ -179,7 +149,6 @@ def finish(store: Store, configured: dict, query_vectors, log=lambda *a: None) -
 
 
 def swap(store: Store) -> None:
-    """Makes the new model the one searches use, in one transaction. The old vectors stay for a rollback."""
     rec = record(store)
     if not rec or rec["phase"] != "ready":
         raise SwitchError("no switch is ready (`rummage models status`)")
@@ -190,8 +159,6 @@ def swap(store: Store) -> None:
 
 
 def rollback(store: Store) -> dict:
-    """Goes back to the model used before the last swap, whose vectors are still kept. Passages added since get
-    their old-model vectors as ordinary pending ones."""
     rec = record(store)
     if not rec or rec["phase"] != "swapped" or rec["from"] not in store.models():
         raise SwitchError("nothing to roll back: no swap whose old vectors are still kept")
@@ -203,7 +170,6 @@ def rollback(store: Store) -> dict:
 
 
 def cancel(store: Store) -> dict:
-    """Drops an unfinished switch: the new model's vectors go, the old model was never touched."""
     rec = record(store)
     if not rec or rec["phase"] == "swapped":
         raise SwitchError("no switch is under way")
@@ -213,8 +179,6 @@ def cancel(store: Store) -> dict:
 
 
 def prune(store: Store) -> int:
-    """Drops the vectors of every model other than the active one (and one being built); ends a finished switch's
-    record."""
     rec = record(store)
     keep = {store.model} | ({rec["to"]} if rec and rec["phase"] != "swapped" else set())
     dropped = sum(store.drop_vectors(v) for v in list(store.models()) if v not in keep)
@@ -225,7 +189,6 @@ def prune(store: Store) -> int:
 
 
 def status(store: Store, unreadable: dict[str, list[str]] | None = None) -> dict | None:
-    """The switch as `rummage status` shows it: models, phase, passages done per source, rate, time left."""
     rec = record(store)
     if not rec:
         return None
@@ -249,7 +212,6 @@ def status(store: Store, unreadable: dict[str, list[str]] | None = None) -> dict
 
 
 def describe(info: dict | None) -> list[str]:
-    """`status` as lines of text."""
     if not info:
         return []
     head = f"model switch: {info['from_name'] or info['from']} -> {info['to_name']}, {info['phase']}"
@@ -292,7 +254,6 @@ def _duration(seconds: float) -> str:
 
 
 def probe_vectors(embed) -> callable:
-    """Adapts `embed(version) -> embedder or None` to `finish`'s `query_vectors`."""
     def query_vectors(version: str, texts: list[str]):
         embedder = embed(version)
         if embedder is None or not texts:

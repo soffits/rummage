@@ -10,7 +10,6 @@ DIM = PROFILE.dim
 
 
 class AsEmbedders:
-    """Gives a stand-in model (`texts`, `get`, `media`) the shape of `indexer.Embedders` for one profile."""
 
     def __init__(self, model, profile: M.Profile = PROFILE):
         self.model = model
@@ -35,7 +34,6 @@ def as_embedders(model, profile: M.Profile = PROFILE):
 
 
 def index_all(store, source, embedders, log, warn, **kwargs):
-    """Both speeds of an index run: read into keyword search, then make the vectors."""
     embedders = as_embedders(embedders)
     if store.model is None:
         switch.activate(store, embedders.profile)
@@ -46,7 +44,6 @@ def index_all(store, source, embedders, log, warn, **kwargs):
 
 @pytest.fixture(autouse=True)
 def _outside_any_project(tmp_path, monkeypatch):
-    """Queries pick their scope from the folder they run in; tests run from a folder in no git repository."""
     monkeypatch.chdir(tmp_path)
 
 
@@ -64,5 +61,5 @@ class FakeOCR(O.Reader):
 def fake_ocr(monkeypatch, tmp_path):
     reader = FakeOCR(tmp_path / "data", "房屋租赁合同 Lease agreement, page two")
     monkeypatch.setattr(D.Reading, "reader", property(lambda self: reader if self.ocr else None))
-    monkeypatch.setattr(O, "_prepare", lambda raw: raw)   # no OpenCV needed to test what happens around OCR
+    monkeypatch.setattr(O, "_prepare", lambda raw: raw)
     return reader

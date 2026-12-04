@@ -1,6 +1,3 @@
-"""The progress file: runs write their part, readers turn it into one summary without touching the index; a dead
-or finished run is told apart from a running one; output stays ASCII for any console."""
-
 import json
 import subprocess
 import sys
@@ -24,7 +21,7 @@ def test_nothing_written_means_complete(tmp_path):
 def test_reading_then_embedding(tmp_path):
     read = P.Run(tmp_path, "read")
     read.source("notes", phase="planning")
-    assert P.state(tmp_path)["state"] == "complete"           # a quick re-check says nothing
+    assert P.state(tmp_path)["state"] == "complete"
     assert P.state(tmp_path, now=time.time() + P.QUIET_READ + 1)["line"] == "rummage: checking folders"
     read.source("notes", phase="reading", done=120, total=900)
     read.save(force=True)
@@ -32,7 +29,6 @@ def test_reading_then_embedding(tmp_path):
     assert info["state"] == "building" and info["items"] == {"done": 120, "total": 900}
     assert info["line"] == "rummage: reading 120/900, time left unknown"
     assert "120 of 900 items read so far" in info["note"]
-    # results from a source still being read are read differently; others aren't
     assert info["reading"] == ["notes"] and P.bears_on(info, {"notes"}) and not P.bears_on(info, {"mail"})
 
     read.vectors({"notes": (1200, 1200)})
@@ -45,7 +41,7 @@ def test_reading_then_embedding(tmp_path):
     assert info["state"] == "building" and info["vectors"] == {"done": 340, "total": 1200}
     assert info["eta_seconds"] == 430
     assert info["line"] == "rummage: indexing 340/1,200, ~7 min left"
-    assert P.bears_on(info, set())              # most passages lack vectors: meaning search misses them
+    assert P.bears_on(info, set())
     assert not P.bears_on({**info, "vectors": {"done": 1150, "total": 1200}}, {"notes"})
     assert info["note"] == ("Index still building: 340 of 1,200 passages have vectors; the others match only by "
                             "their words; about 7 min left.")
@@ -73,7 +69,6 @@ def test_vectors_left_with_nothing_making_them_is_paused(tmp_path):
     info = P.state(tmp_path)
     assert info["state"] == "paused" and info["paused"] == "nothing is making the missing vectors now"
     assert info["note"].startswith("Index incomplete, paused (nothing is making")
-    # A caller that already counted (search) overrides the file's count.
     assert P.state(tmp_path, pending=0)["state"] == "complete"
     assert P.state(tmp_path, pending=10)["vectors"] == {"done": 90, "total": 100}
 
@@ -128,11 +123,11 @@ def test_rate_comes_from_recent_samples(tmp_path, monkeypatch):
     monkeypatch.setattr(P.time, "time", lambda: clock[0])
     assert run.sample(0) is None
     clock[0] += 4
-    assert run.sample(8) is None          # too short a span to tell
+    assert run.sample(8) is None
     clock[0] += 6
     assert run.sample(20) == 2.0
     clock[0] += P.RATE_WINDOW + 1
-    assert run.sample(30) == 10 / (P.RATE_WINDOW + 1)   # the newest older sample starts the window: a pause slows it
+    assert run.sample(30) == 10 / (P.RATE_WINDOW + 1)
 
 
 def test_parts_keep_each_other(tmp_path):
@@ -152,13 +147,13 @@ def test_table_and_line_are_ascii(tmp_path):
     read = P.Run(tmp_path, "read")
     read.source("notes", phase="done", done=900, total=900, failed=2, last_error="ValueError: bad PDF")
     read.source("projects/mods", phase="reading", done=10, total=2000)
-    read.value["started"] = time.time() - 1000             # 1,000 items in 1,000 s: 33 min for the 1,990 left,
-    read.value["pace"] = [[time.time() - 1000, -90], [time.time(), 910]]   # longer than the vectors' 10
+    read.value["started"] = time.time() - 1000
+    read.value["pace"] = [[time.time() - 1000, -90], [time.time(), 910]]
     read.save(force=True)
     embed = P.Run(tmp_path, "embed")
     embed.vectors({"notes": (900, 1200), "projects/mods": (0, 0)})
     embed.value["per_second"] = 1.5
-    embed.value["made_since_count"] = 40    # made after that count: the reader takes them off
+    embed.value["made_since_count"] = 40
     embed.save(force=True)
     lines = P.table(tmp_path)
     text = "\n".join(lines)
@@ -191,8 +186,6 @@ def test_alive():
 
 
 def test_agents_and_people_follow_a_real_index_run(tmp_path, capsys, monkeypatch):
-    """`rummage index` against an embedding endpoint: while it runs, `status --line` shows it; before and after,
-    search, get and the recall hook say what is missing, and nothing once complete."""
     import io
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -208,7 +201,7 @@ def test_agents_and_people_follow_a_real_index_run(tmp_path, capsys, monkeypatch
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if indexing and not during:   # the first request of the embedding run, while it is under way
+            if indexing and not during:
                 during.append(P.state(tmp_path / "data"))
             rows = [[1.0, float(len(t) % 7), 2.0, 0.5] for t in body["input"]]
             data = json.dumps({"data": [{"index": n, "embedding": r} for n, r in enumerate(rows)]}).encode()
@@ -224,8 +217,6 @@ def test_agents_and_people_follow_a_real_index_run(tmp_path, capsys, monkeypatch
     notes.mkdir()
     for n in range(12):
         (notes / f"n{n}.md").write_text(f"# note {n}\n\nthe heron nests by the river, entry {n}\n", encoding="utf-8")
-    # No query daemon: one started by the recall hook would embed the query on its own clock, before, during or
-    # after the index run, and outlive the test.
     config.write_text(f"data_dir = '{(tmp_path / 'data').as_posix()}'\n[daemon]\nidle_minutes = 0\n"
                       f"[embedder]\nmodel = 'tiny'\n"
                       f"[models.tiny]\nurl = 'http://127.0.0.1:{server.server_port}/v1'\ndim = 4\n"
@@ -312,7 +303,6 @@ def test_equal_timestamps_take_the_embed_count(tmp_path, monkeypatch):
 
 
 def test_time_left_counts_the_items_still_to_read(tmp_path, monkeypatch):
-    # A slow read (pictures with OCR) beside a fast embed: the time left is the reading's, not the vectors'.
     clock = [1_000_000.0]
     monkeypatch.setattr(P.time, "time", lambda: clock[0])
     read = P.Run(tmp_path, "read")
@@ -322,9 +312,9 @@ def test_time_left_counts_the_items_still_to_read(tmp_path, monkeypatch):
     embed.value["per_second"] = 5.0
     embed.save(force=True)
     info = P.state(tmp_path)
-    assert info["eta_seconds"] is None and info["line"].endswith("time left unknown")   # no pace yet: no guess
+    assert info["eta_seconds"] is None and info["line"].endswith("time left unknown")
     clock[0] += 300
-    read.source("docs", done=295)                                        # 65 items in 5 minutes
+    read.source("docs", done=295)
     read.save(force=True)
     info = P.state(tmp_path)
     assert abs(info["eta_seconds"] - (1786 - 295) / (65 / 300)) < 30
@@ -333,9 +323,6 @@ def test_time_left_counts_the_items_still_to_read(tmp_path, monkeypatch):
 
 
 def test_time_left_moves_smoothly_while_items_differ(tmp_path, monkeypatch):
-    # A re-read whose first items come from the OCR cache (a few seconds each) and the rest from long scans (minutes
-    # each, often with nothing finishing for a while): the guess is unknown at first, then moves without jumps
-    # (a 5-minute pace said "~9 min left" and "~2.3 h left" five minutes apart), and ends near the real pace.
     clock = [1_000_000.0]
     monkeypatch.setattr(P.time, "time", lambda: clock[0])
     read = P.Run(tmp_path, "read")
@@ -353,10 +340,10 @@ def test_time_left_moves_smoothly_while_items_differ(tmp_path, monkeypatch):
         if info["eta_seconds"] is None:
             assert info["line"].endswith("time left unknown")
 
-    for _ in range(14):                     # 7 minutes of cached items: 440 of them
+    for _ in range(14):
         tick(30, 31)
-    assert guesses[:9] == [None] * 9        # under 5 minutes of reading: no guess
-    for minute in range(120):               # then 6 items a minute, in bursts with 4-minute gaps
+    assert guesses[:9] == [None] * 9
+    for minute in range(120):
         for _ in range(2):
             tick(30, 30 if minute % 5 == 4 and _ else 0)
     known = [g for g in guesses if g is not None]
@@ -366,19 +353,17 @@ def test_time_left_moves_smoothly_while_items_differ(tmp_path, monkeypatch):
 
 
 def test_a_restarted_read_keeps_the_pace_of_the_run_before(tmp_path, monkeypatch):
-    # The watch restarts its read when the config changes or a new version is installed; the new run's counter starts
-    # at zero but the time left goes on from the items' pace of the last half hour instead of "unknown" again.
     clock = [1_000_000.0]
     monkeypatch.setattr(P.time, "time", lambda: clock[0])
     first = P.Run(tmp_path, "read")
     done = 0
-    for _ in range(20):                      # 10 minutes at 6 items a minute
+    for _ in range(20):
         clock[0] += 30
         done += 3
         first.source("docs", phase="reading", done=done, total=1000)
         first.save(force=True)
     clock[0] += 60
-    second = P.Run(tmp_path, "read")        # restarted a minute later; 800 items left in this plan
+    second = P.Run(tmp_path, "read")
     second.source("docs", phase="reading", done=0, total=800)
     clock[0] += 30
     second.source("docs", done=3)
@@ -386,7 +371,6 @@ def test_a_restarted_read_keeps_the_pace_of_the_run_before(tmp_path, monkeypatch
     info = P.state(tmp_path)
     assert info["eta_seconds"] is not None, info["line"]
     assert abs(info["eta_seconds"] - 797 / (6 / 60)) / (797 / (6 / 60)) < 0.15
-    # Nothing carries over from a run that stopped long ago.
     clock[0] += P.READ_WINDOW + 100
     third = P.Run(tmp_path, "read")
     third.source("docs", phase="reading", done=0, total=800)

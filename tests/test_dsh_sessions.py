@@ -33,7 +33,7 @@ def test_the_sender_principal_comes_before_the_text(tmp_path):
     web = {"kind": "oidc-user", "channel": "web", "id": "sub-m", "name": "mara", "issuer": "https://id.example"}
     source = source_for(tmp_path, [
         message("[Telegram message from Someone (user id 100)]\nhi", 1, {**TG, "principal": tg}),
-        message("a caption", 2, {"kind": "user", "principal": tg}),  # no rpcId: built by the bot itself
+        message("a caption", 2, {"kind": "user", "principal": tg}),
         message("from the web", 3, {**WEB, "principal": web}),
         message("job prompt", 4, {"kind": "schedule", "principal": {"kind": "cron-job", "channel": "cron", "id": "j"}}),
     ])
@@ -46,8 +46,6 @@ def test_the_sender_principal_comes_before_the_text(tmp_path):
 
 
 def test_a_context_notice_before_a_message_is_not_a_turn(tmp_path):
-    # dsh-message-context puts sender, time and reply context in a notice of its own; the message
-    # keeps only the person's words and the facts stay on its source.
     tg = {"kind": "telegram-user", "channel": "telegram", "id": "200", "name": "M"}
     notice = {"kind": "message-context", "form": "notice", "summary": "[Telegram message from M]", "messageId": "m2"}
     source = source_for(tmp_path, [
@@ -94,7 +92,7 @@ def test_messages_sent_while_a_turn_runs_are_read_once(tmp_path):
         {**logged_later, "seq": 4},
         reply("Backup checked; the invoice is filed.", 5),
         splice(9, only_spliced, notice, from_web),
-        splice(10, only_spliced, notice, from_web),   # the inbox is spliced again with the same messages
+        splice(10, only_spliced, notice, from_web),
         {"type": "session/title-llm-request", "seq": 11,
          "data": {"messages": [{"role": "user", "content": [{"type": "text", "text": "title this"}]}]}},
         reply("好的，发票和收据都看了。", 12),

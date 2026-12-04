@@ -1,13 +1,3 @@
-"""Seafile libraries read through Seafile's web API, with an account token (an account the libraries are shared
-with read-only), with a library's own API token (a repo token, one library each), or both. Nothing is written to
-Seafile, and file bytes stay in memory.
-
-Change detection: a library whose head (its head commit for an account, its root folder's id for a repo token; both
-change whenever anything in the library does) is the one seen last time is skipped whole; otherwise its file list is
-read once and each file's object id (a hash of its content) says whether it changed. Archives are listed over HTTP
-range requests, so only their directory is fetched.
-"""
-
 from __future__ import annotations
 
 import io
@@ -30,8 +20,6 @@ TOKEN_SETTINGS = ("token", "token_env", "token_file", "env_file")
 
 
 def read_token(spec: dict, default_env: str | None = None) -> str:
-    """A token from `token`, `token_file` (the file holds only the token), or `token_env`: a variable of the process
-    environment, or of `env_file` (KEY=value lines) when that is set."""
     if spec.get("token"):
         return spec["token"]
     if spec.get("token_file"):
@@ -65,8 +53,6 @@ def epoch(value) -> float | None:
 
 
 class HTTPRangeFile(io.RawIOBase):
-    """A read-only, seekable file over HTTP range requests (for zip, 7z and rar directories). `link` gives the URL
-    for each request, since a download link may be good for one request only."""
 
     def __init__(self, link: Callable[[], str], size: int, block: int = 1 << 20):
         self.link, self.size, self.block = link, size, block
@@ -123,7 +109,6 @@ def auth(token: str) -> dict:
 
 
 class AccountLibrary:
-    """A library an account token can read (`/api2/`)."""
 
     def __init__(self, url: str, headers: dict, repo: dict):
         self.url, self.headers, self.repo = url, headers, repo
@@ -141,8 +126,6 @@ class AccountLibrary:
 
 
 class TokenLibrary:
-    """The one library a repo token opens (`/api/v2.1/via-repo-token/`). Its download links are good for one
-    request, and its file list carries no commit, so the root folder's id stands for the head."""
 
     def __init__(self, url: str, token: str):
         self.api, self.headers = f"{url}/api/v2.1/via-repo-token", auth(token)
@@ -173,7 +156,7 @@ class SeafileSource(Source):
         for n, entry in enumerate(self.token_specs):
             if not read_token(entry):
                 raise ValueError(f"source {name}: library_tokens[{n}] has no token (token_env / token_file / env_file)")
-        self.libraries = spec.get("libraries")  # names or ids of account libraries; default: every one it can read
+        self.libraries = spec.get("libraries")
         self.exclude = [p.rstrip("/") for p in spec.get("exclude_paths", [])]
         self.reading = D.Reading.of(spec, data_dir)
         self.skip_secrets = self.reading.skip_secrets
@@ -209,14 +192,12 @@ class SeafileSource(Source):
     def _download_url(self, repo_id: str, path: str) -> str:
         return self._internal(self._library(repo_id).link(path))
 
-    # plan
-
     def plan(self, known: dict[str, str | None], state: dict) -> Plan:
         heads = dict(state.get("heads", {}))
         self._libs = libs = self._list_libraries()
         upserts: list[Item] = []
         removed: list[str] = []
-        secret: dict[str, list[str]] = dict(state.get("secret", {}))   # per library, kept while it is unchanged
+        secret: dict[str, list[str]] = dict(state.get("secret", {}))
         by_repo: dict[str, set[str]] = {}
         for key in known:
             by_repo.setdefault(key.split(":", 1)[0], set()).add(key)
@@ -252,8 +233,6 @@ class SeafileSource(Source):
         left_out = {"skipped as keys or passwords": _left_out(skipped, f"sources.{self.name}.read_secret_files")}
         return Plan(upserts, removed, {"heads": heads, "secret": secret, "left_out": left_out}, len(upserts))
 
-    # load
-
     def reader_of(self, key: str) -> int:
         return D.reader_of(key.split(":", 1)[1])
 
@@ -264,7 +243,6 @@ class SeafileSource(Source):
 
 
 class SeafileBlob(D.Blob):
-    """A file in a library: its start and its directory over range requests, its bytes in memory."""
 
     def __init__(self, link: Callable[[], str], size: int):
         self.link, self.size = link, size

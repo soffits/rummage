@@ -1,5 +1,3 @@
-"""A passage with more tokens than characters (invisible padding, rare symbols) still fits the server's micro-batch."""
-
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,7 +11,6 @@ LIMIT = 2048
 
 
 def _tokens(text):
-    """Like a byte-fallback tokenizer: a plain character is one token, any other one costs a token per byte."""
     return sum(1 if ord(c) < 128 else len(c.encode("utf-8")) for c in text)
 
 
@@ -54,7 +51,7 @@ def test_dense_text_is_embedded_in_pieces():
     server = _server(seen)
     try:
         embedder = RemoteEmbedder(f"http://127.0.0.1:{server.server_port}", PROFILE)
-        padding = "Your limit has changed.\n" + " ͏ " * 450  # ~1,400 characters, over 3,000 tokens
+        padding = "Your limit has changed.\n" + " ͏ " * 450
         plain = "a short passage"
         assert _tokens(padding) > LIMIT > len(padding)
         rows = embedder.texts([plain, padding, plain])
