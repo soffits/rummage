@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0
+
+- A note's frontmatter `names:` lists what its subject is called (a person's names and nicknames, a project's code name). A query that says one of them also finds text under the others, and the note comes first in `search` and `recall`, up to two such notes, marked `named`. Names are matched as whole words, or anywhere in CJK text, and work for names longer than one search term. Notes already indexed are read again with `rummage index --reload`.
+- Fixed: a Latin word followed directly by CJK text (`Visa的护照`) was one search word that matched nothing; the two scripts are now split.
+
 ## 0.33.0
 
 - `[aliases]` in the config lists words that mean the same (`deepseek = ["ds"]`): a search for one now also finds text that only has another, in both directions, in `search` and `recall`. The meaning vector of the query is made from the query plus the other forms, so a two-letter token is no longer lost; the search summary names the aliases used. Nothing is built in or learned: the table is the user's.

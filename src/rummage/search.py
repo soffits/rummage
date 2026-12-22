@@ -16,6 +16,7 @@ WORD_WEIGHT = 2.0
 OPENED_WEIGHT = 0.4
 RECENCY_WEIGHT = 1.0
 RECENCY_HALF_LIFE = 3 * 86400.0
+NAMED_LEADS = 2
 
 
 def recency(times: dict[int, float], half_life: float) -> dict[int, float]:
@@ -61,11 +62,13 @@ class Hit:
     info: dict
     partial: list | None = None
     also: list[str] | None = None
+    named: str | None = None
 
     def as_dict(self) -> dict:
         d = asdict(self)
-        if d["partial"] is None:
-            del d["partial"]
+        for key in ("partial", "named"):
+            if d[key] is None:
+                del d[key]
         for key in ("score", "z", "cosine", "words"):
             if d[key] is not None:
                 d[key] = round(d[key], 4)
@@ -148,8 +151,9 @@ class Searcher:
         word_seg: dict[int, int] = {}
         patterns = [(w, p) for w, p in ((w, T.fts_pattern(w)) for w in words) if p]
         self.expanded = {}
+        others = self.aliases.expand(query) if r.words else {}
         for word, pattern in patterns:
-            forms = [f for f in self.aliases.for_word(word) if T.fts_pattern(f)]
+            forms = [f for f in others.get(word, ()) if T.fts_pattern(f)]
             if forms:
                 self.expanded[word] = list(forms)
             found = self.store.match_words(" OR ".join([pattern, *(T.fts_pattern(f) for f in forms)]), self.scope)
@@ -163,6 +167,9 @@ class Searcher:
         meaning_weight, words_weight = (0.5, WORD_WEIGHT * 2) if lookup else (1.0, WORD_WEIGHT * same_script)
         candidates = {i for i, (zz, _, _) in best.items() if zz >= z_gate or not r.gate}
         candidates |= {i for i, share in coverage.items() if share >= 0.5}
+        named = self.aliases.named(query) if r.words else {}
+        called = self.store.in_scope(list(named), self.scope) if named else set()
+        candidates |= called
         opened = self.store.opened_for(words, candidates)
         fresh = recency(self.store.times(sorted(candidates)), r.half_life) if r.recency else {}
         scored = []
@@ -172,6 +179,9 @@ class Searcher:
             score += OPENED_WEIGHT * min(opened.get(item, 0), 2) + r.recency * fresh.get(item, 0.0)
             scored.append((score, item))
         scored.sort(key=lambda s: (-s[0], s[1]))
+        leading = [s for s in scored if s[1] in called][:NAMED_LEADS]
+        first = {item for _, item in leading}
+        scored = leading + [s for s in scored if s[1] not in first]
 
         hits: list[Hit] = []
         said: dict[tuple, tuple[Hit, float]] = {}
@@ -196,7 +206,8 @@ class Searcher:
                 score=score, z=semantic[0] if semantic else None, cosine=semantic[1] if semantic else None,
                 words=coverage.get(item, 0.0), segment=seg_kind, loc=loc, lines=lines,
                 date=_date(row["info"], row["mtime"]), snippet=T.snippet(seg_text or "", words + [f for fs in self.expanded.values() for f in fs]),
-                info={k: v for k, v in row["info"].items() if k != "partial"}, partial=row["info"].get("partial")))
+                info={k: v for k, v in row["info"].items() if k != "partial"}, partial=row["info"].get("partial"),
+                named=named[item] if item in first else None))
             if key:
                 said[key] = (hits[-1], row["mtime"] or 0)
         return hits

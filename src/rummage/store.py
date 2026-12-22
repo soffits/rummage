@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 """
 
+_NAMES = "json_extract(info, '$.names')"
+
 
 @dataclass
 class Segment:
@@ -283,6 +285,7 @@ class Store:
             _migrate_single_model(self.db)
         self.db.execute("CREATE INDEX IF NOT EXISTS segments_input ON segments(id) WHERE input IS NOT NULL")
         self.db.execute("CREATE INDEX IF NOT EXISTS items_mtime ON items(mtime)")
+        self.db.execute(f"CREATE INDEX IF NOT EXISTS items_names ON items(id) WHERE {_NAMES} IS NOT NULL")
         self.db.execute("CREATE INDEX IF NOT EXISTS segments_meta ON segments(item, kind, script)")
         self.db.execute("DROP INDEX IF EXISTS segments_item")
         self.db.commit()
@@ -455,6 +458,16 @@ class Store:
                 if len(wanted & set(past.split())) * 2 >= len(wanted):
                     counts[row] = counts.get(row, 0) + 1
         return counts
+
+    def declared_names(self, within: Within | None) -> list[tuple[int, list[str]]]:
+        where, args = Scope(within=within).where()
+        rows = self.db.execute(f"SELECT i.id, {_NAMES} FROM items i WHERE {_NAMES} IS NOT NULL{where}", args)
+        return [(row, json.loads(names)) for row, names in rows]
+
+    def in_scope(self, items: list[int], scope: Scope) -> set[int]:
+        where, args = scope.where()
+        return {row for row, in self.db.execute(
+            f"SELECT i.id FROM items i WHERE i.id IN ({','.join('?' * len(items))}){where}", [*items, *args])}
 
     def item_row(self, row: int) -> dict | None:
         found = self.db.execute("SELECT source, kind, title, ref, info, key, mtime FROM items WHERE id = ?",
