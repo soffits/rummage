@@ -60,18 +60,22 @@ def note_segments(item: Item, raw: str, limits: Limits, name: str | None = None)
     base = len(raw) - len(body)
     title = str(meta.get("title") or Path(item.key).stem)
     aliases = _as_list(meta.get("aliases") or meta.get("alias"))
+    names = _as_list(meta.get("names"))
     tags = _as_list(meta.get("tags") or meta.get("tag"))
     item.title = title
     item.info = {"path": item.key, **item.info}
     record(item, cuts)
     if aliases:
         item.info["aliases"] = aliases
+    if names:
+        item.info["names"] = names
     if tags:
         item.info["tags"] = tags
-    name_line = " ".join([name or item.key, title, *aliases, *("#" + t for t in tags)])
+    called = list(dict.fromkeys([*names, *aliases]))
+    name_line = " ".join([name or item.key, title, *called, *("#" + t for t in tags)])
     segments = [Segment("name", name_line)]
     headings = [(m.start(), len(m.group(1)), m.group(2)) for m in _HEADING.finditer(body)]
-    label = title + (f" ({', '.join(aliases)})" if aliases else "")
+    label = title + (f" ({', '.join(called)})" if called else "")
     for start, piece in T.chunks(body):
         path = _heading_path(headings, start)
         embed_title = label + (" > " + " > ".join(path) if path else "")

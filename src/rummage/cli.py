@@ -300,7 +300,7 @@ def cmd_search(cfg: C.Config, args) -> int:
         version = store.model
         index_empty = store.item_count() == 0
         vector, scored = None, None
-        aliases = Aliases.from_config(cfg.aliases)
+        aliases = Aliases.load(cfg.aliases, store.declared_names(scope.within))
         if not args.words_only and not index_empty:
             vector, degraded, scored = meaning_vector(cfg, version, aliases.meaning_text(args.query),
                                                       use_daemon=not args.no_daemon)

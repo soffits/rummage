@@ -26,7 +26,9 @@ The JSON has `status`:
   filter.
 - `empty_index` or an error with status `index_missing`: nothing is indexed yet (`rummage index`).
 
-Each result has `id`, `source`, `title`, `ref` (where it is), `lines` for text files, `score`, `snippet`.
+Each result has `id`, `source`, `title`, `ref` (where it is), `lines` for text files, `score`, `snippet`; `named`
+marks a note the query named (its frontmatter `names:`), which comes first. When a search by one of someone's names
+misses, add `names: [...]` to their note.
 `next_actions` holds the commands that show what the output left out (masked credentials, the rest of a partially
 indexed file); the next query is yours to choose.
 

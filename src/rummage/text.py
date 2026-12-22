@@ -9,7 +9,8 @@ _CJK = (
 )
 _CJK_CHAR = re.compile(f"[{_CJK}]")
 _CJK_RUN = re.compile(f"[{_CJK}]+")
-_WORD = re.compile(rf"[{_CJK}]+|[^\W_]+(?:[-_.:/][^\W_]+)*", re.UNICODE)
+_LETTER = rf"[^\W_{_CJK}]"
+_WORD = re.compile(rf"[{_CJK}]+|{_LETTER}+(?:[-_.:/]{_LETTER}+)*", re.UNICODE)
 _INVISIBLE = re.compile("[​-‏‪-‮⁠-⁤﻿]")
 
 STOPWORDS = frozenset(
@@ -49,6 +50,12 @@ def terms(query: str, cjk_pairs: bool = True) -> list[str]:
 
 def cjk_count(text: str) -> int:
     return len(_CJK_CHAR.findall(text))
+
+
+def occurs(form: str, text: str) -> bool:
+    start = "" if _CJK_CHAR.match(form[0]) else f"(?<!{_LETTER})"
+    end = "" if _CJK_CHAR.match(form[-1]) else f"(?!{_LETTER})"
+    return re.search(start + re.escape(form) + end, text) is not None
 
 
 _ASCII_LETTER = re.compile(r"[A-Za-z]")

@@ -91,7 +91,7 @@ recordings = true                     # embed audio and video (needs the encoder
 # read_secret_files = false           # keys, certificates, password stores, .env and .ssh are never read unless true
 
 [sources.notes]
-type = "markdown"                     # a Markdown vault: frontmatter title, aliases and tags, heading paths
+type = "markdown"                     # a Markdown vault: frontmatter title, names, aliases and tags, headings
 root = "~/notes"
 ```
 
@@ -105,6 +105,19 @@ JSON summary lists the aliases a query used (`summary.aliases`).
 deepseek = ["ds"]
 kubernetes = ["k8s", "kube"]
 ```
+
+A note can also say what its subject is called, for a person, a pet or a project:
+
+```yaml
+---
+names: [Robin Vale, Rob, 小雀]
+---
+```
+
+A query that says any of these names finds text under the others, as with `[aliases]`, and the note itself comes
+first, up to two such notes, in `search` and `recall` (marked `named`). A name is matched as a whole word, or
+anywhere in Chinese, Japanese or Korean text. `aliases` in frontmatter stay words to find the note by; only `names`
+do this. Notes indexed by an older version are read again with `rummage index --reload`.
 
 `rummage sources` lists the configured sources, the agent histories it finds on this machine, and the source types
 installed. A source can be switched off with `enabled = false` and keep its settings.

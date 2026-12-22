@@ -19,6 +19,7 @@ from rummage.store import Item, Segment, Store
 
 def test_cjk_terms_and_patterns():
     assert T.terms("宠物 and the Cat") == ["宠物", "cat"]
+    assert T.terms("Visa的护照") == ["visa", "的护", "护照"]
     assert T.fts_pattern("宠物") == '"宠 物"'
     assert T.for_index("我的宠物").split() == ["我", "的", "宠", "物"]
     assert T.is_lookup(["4815162342"]) and T.is_lookup(["k7q2lm"]) and not T.is_lookup(["cat"])

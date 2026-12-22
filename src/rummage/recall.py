@@ -41,7 +41,7 @@ def pick(hits: list[Hit], min_z: float, min_words: float, max_items: int, max_ch
         z = hit.z or 0
         by_meaning = hit.id not in hubs and z >= min_z and (z >= min_z * STRONG or hit.words >= SHARED_WORDS)
         by_words = hit.words >= min_words and (words_only or (words_alone and z >= 0))
-        if not (by_meaning or by_words):
+        if not (hit.named or by_meaning or by_words):
             continue
         line = render_item(hit)
         if chosen and used + len(line) > max_chars:
@@ -52,7 +52,7 @@ def pick(hits: list[Hit], min_z: float, min_words: float, max_items: int, max_ch
 
 
 def why(hit: Hit) -> str:
-    parts = []
+    parts = [f"named {hit.named}"] if hit.named else []
     if hit.z is not None and hit.z >= 1:
         parts.append(f"meaning z={hit.z:.1f}")
     if hit.words:
@@ -162,7 +162,7 @@ def recall(cfg: C.Config, query: str, sources: list[str] | None, paths: list[str
     store = Store(cfg.index_path)
     try:
         version = store.model
-        aliases = Aliases.from_config(cfg.aliases)
+        aliases = Aliases.load(cfg.aliases, store.declared_names(within))
         vector, degraded, scored = meaning_vector(cfg, version, aliases.meaning_text(meaning or query),
                                                   load=allow_model_load)
         searcher = Searcher(store, sources, paths, model=version, within=within, scored=scored, aliases=aliases)
